@@ -539,7 +539,10 @@ Set `--wt-<token>` in your CSS, or pass `theme={{ accent: "var(--brand)" }}`.
 | `z` | The layer's z-index |
 | `font`, `motion` | Font family; transition time (0 under reduced motion) |
 
-`unstyled` keeps only the `wt-*` classes for your own CSS.
+`unstyled` keeps only the `wt-*` classes for your own CSS. The layer has
+`data-wt-glide` while the card and the spotlight may slide to a new
+step's control; after a scroll or a resize it is off, and they keep to
+the control with no transition.
 
 ### Accessibility
 

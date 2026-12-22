@@ -2,6 +2,16 @@
 
 All notable changes, by version. The project follows semantic versioning.
 
+## 0.3.1
+
+- The card and the spotlight keep to their control when the page
+  scrolls or resizes: they are placed again in the frame of the scroll
+  (a `requestAnimationFrame` and a synchronous render), and they slide
+  (`--wt-motion`) only to a new step's control, not after a scroll, so
+  they no longer trail it and catch up. The layer has `data-wt-glide`
+  while they may slide; `useAnchor` returns `scrolled`. Reduced motion
+  is as before.
+
 ## 0.3.0 (unreleased)
 
 - Tour sources: tutorials as data, loaded at run time. `TourSource`

@@ -74,12 +74,26 @@
   box-shadow:
     0 0 0 var(--wt-ring-width) var(--wt-ring),
     0 0 0 9999px rgba(var(--wt-spotlight-color), var(--wt-spotlight-opacity));
+  pointer-events: none;
+}
+
+/*
+ * The slide to a new step's control. Off after a scroll or a resize
+ * (no `data-wt-glide`): the card and the spotlight then keep to the
+ * control in the same frame.
+ */
+.wt-styled[data-wt-glide] .wt-spotlight {
   transition:
     top var(--wt-motion),
     left var(--wt-motion),
     width var(--wt-motion),
     height var(--wt-motion);
-  pointer-events: none;
+}
+
+.wt-styled[data-wt-glide] .wt-card {
+  transition:
+    top var(--wt-motion),
+    left var(--wt-motion);
 }
 
 .wt-styled .wt-dim {
@@ -130,9 +144,6 @@
   pointer-events: auto;
   outline: none;
   overflow-wrap: anywhere;
-  transition:
-    top var(--wt-motion),
-    left var(--wt-motion);
 }
 
 .wt-styled .wt-card.wt-offer {

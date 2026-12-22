@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { Current } from "../core/machine.js";
 import {
@@ -117,6 +118,12 @@ export type AnchorFound = {
   held: boolean;
   /** Looked for longer than `missingAfter` and not found. */
   missing: boolean;
+  /**
+   * The last move came from a scroll or a resize: draw it at once, not
+   * with a slide, or the card trails the control. `false` again when the
+   * step changes.
+   */
+  scrolled: boolean;
 };
 
 const sameRect = (a: AnchorFound["rect"], b: AnchorFound["rect"]) =>
@@ -126,9 +133,9 @@ const sameRect = (a: AnchorFound["rect"], b: AnchorFound["rect"]) =>
 
 /**
  * The open step's control on the page, followed as it moves: found again
- * every `pollEvery` ms, through the host's anchor resolver. When it is in
- * a closed menu, the menu's trigger stands in (and a show step asks the
- * host to open it).
+ * every `pollEvery` ms, through the host's anchor resolver, and in the
+ * frame of each scroll or resize. When it is in a closed menu, the menu's
+ * trigger stands in (and a show step asks the host to open it).
  */
 export function useAnchor(
   anchor: string | undefined,
@@ -141,16 +148,18 @@ export function useAnchor(
     rect: null,
     held: false,
     missing: false,
+    scrolled: false,
   });
   const revealed = useRef<string | null>(null);
   useEffect(() => {
     if (!anchor) {
-      setFound({ el: null, rect: null, held: false, missing: false });
+      setFound({ el: null, rect: null, held: false, missing: false, scrolled: false });
       return;
     }
     const began = Date.now();
     let counted = false;
-    const look = () => {
+    // "start" is a new step, "poll" the timer, "scroll" a scroll or a resize.
+    const look = (why: "start" | "poll" | "scroll") => {
       let el = wt.anchors.find(anchor, key);
       let held = false;
       if (!el) {
@@ -172,20 +181,33 @@ export function useAnchor(
         counted = true;
         wt.anchorMissing();
       }
-      setFound((f) =>
-        f.el === el && sameRect(f.rect, rect) && f.held === held && f.missing === missing
+      setFound((f) => {
+        const scrolled = why === "scroll" || (why === "poll" && f.scrolled);
+        return f.el === el && sameRect(f.rect, rect) && f.held === held &&
+          f.missing === missing && f.scrolled === scrolled
           ? f
-          : { el, rect, held, missing },
-      );
+          : { el, rect, held, missing, scrolled };
+      });
     };
-    look();
-    const timer = setInterval(look, Math.min(options.pollEvery, 150));
-    window.addEventListener("scroll", look, true);
-    window.addEventListener("resize", look);
+    look("start");
+    const timer = setInterval(() => look("poll"), Math.min(options.pollEvery, 150));
+    // One look per frame, drawn in that frame before the paint: an update
+    // left to React would land a frame later, behind the control.
+    let frame = 0;
+    const follow = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        flushSync(() => look("scroll"));
+      });
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("scroll", look, true);
-      window.removeEventListener("resize", look);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
     };
   }, [wt, anchor, key, opts.stepKey, opts.reveal, options.missingAfter, options.pollEvery]);
   return found;

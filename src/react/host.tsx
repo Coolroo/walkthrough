@@ -373,6 +373,9 @@ export function TourHost() {
       {...root}
       data-wt-layer=""
       data-wt-in-dialog={inDialog ? "" : undefined}
+      // The card and the spotlight slide to a new step's control, never
+      // after a scroll: a slide there trails the control.
+      data-wt-glide={found.scrolled ? undefined : ""}
       style={{ ...root.style, ...(wt.overlay.zIndex ? { "--wt-z": String(wt.overlay.zIndex) } : {}) }}
     >
       <span
