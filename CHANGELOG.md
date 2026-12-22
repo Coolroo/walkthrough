@@ -2,7 +2,37 @@
 
 All notable changes, by version. The project follows semantic versioning.
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- Tour sources: tutorials as data, loaded at run time. `TourSource`
+  (`list`, `get`, `subscribe`), `staticSource`, `httpSource` (an index and
+  documents, a TTL cache, `If-None-Match`), `mergeSources` (later wins by
+  id unless an earlier one has a higher version), `filterSource`,
+  `loadTours`, and `dataSource` to build a source on the same cache. A
+  failed fetch keeps the last good copy; an invalid document is dropped
+  and reported (`onReport`).
+- `@coolroo/walkthrough/sources/node`: `fsSource({ dir, watch })`,
+  `s3Source({ client, bucket, prefix })` with a two-method client the
+  host implements, and `sqlSource({ query })`. No SDK or driver
+  dependency.
+- `@coolroo/walkthrough/schema`: `TOUR_SCHEMA` (also
+  `tour.schema.json`) and `validateTour(doc, { kinds, conditions, anchors,
+  locales, tags, previous, hostKey })`, which never throws and returns
+  each problem with a code and a path. `textKeys(tour)`.
+- The walkthrough takes `source`, `sourceContext` and `validate`
+  (`tours` is now optional); it checks a source's tours against its own
+  registry, keeps its tours when a load fails, loads again on a change or
+  a new locale, and restarts or ends a run whose tour changed or went.
+  New: `loadTours()`, `setSource()`, `setTours()`, `allTours()`,
+  `state.tours`, and the events `tours` and `invalid`. A kept run waits
+  for the source before it is restored.
+- `WalkthroughProvider` takes `source`.
+- A tour's `messages` may be nested (`{ steps: { open: { title } } }`);
+  `lookupMessage`.
+- `groupText(group, tour)` gets the group's first tour, and its `{ key }`
+  resolves in that tour's own words.
+
+## 0.2.0
 
 - Dialogs: the layer draws inside the modal its control is in, or inside
   the modal open now when there is no control to stand beside; it corrects

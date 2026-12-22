@@ -32,6 +32,13 @@ import {
   type StepKindDef,
 } from "./registry.js";
 import { routeParams, type ParamPatterns } from "./routes.js";
+import {
+  loadTours,
+  type SourceContext,
+  type SourceReport,
+  type TourSource,
+} from "./sources.js";
+import type { ValidateOptions } from "./validate.js";
 import type {
   ActiveRun,
   ProgressChange,
@@ -51,7 +58,26 @@ export type Hooks = {
 };
 
 export type WalkthroughConfig = {
-  tours: readonly Tour[];
+  /**
+   * The tours, bundled with the app. With a `source`, the list shown until
+   * the source answers (merge them under it with `mergeSources` to keep
+   * them after).
+   */
+  tours?: readonly Tour[];
+  /**
+   * Where the tours come from at run time: a file, a bucket, an API
+   * (`sources.ts`). Its tours replace `tours` once loaded, and are loaded
+   * again when the source says they changed and when the locale changes.
+   */
+  source?: TourSource;
+  /** What the source is told about the reader. Default: the messages' locale. */
+  sourceContext?: () => SourceContext;
+  /**
+   * How a source's tours are checked before use. The kinds and conditions
+   * are always this walkthrough's registry; give `anchors` and `locales`
+   * to check those too. `false`: none (the source checks).
+   */
+  validate?: Omit<ValidateOptions, "kinds" | "conditions"> | false;
   anchors?: AnchorResolver;
   router?: Router;
   progress?: ProgressStore;
@@ -111,6 +137,12 @@ export type WalkthroughState = {
   /** `null` until loaded. */
   progress: ProgressSnapshot | null;
   context: Record<string, unknown>;
+  /**
+   * The tours from the source: `none` (no source), `loading` (the first
+   * time), `ready`, or `failed` (the first load failed; a later failure
+   * keeps the tours it had).
+   */
+  tours: "none" | "loading" | "ready" | "failed";
 };
 
 /** The tour on screen and its step, resolved for now. */
@@ -127,6 +159,7 @@ const INITIAL: WalkthroughState = {
   panel: false,
   progress: null,
   context: {},
+  tours: "none",
 };
 
 export class Walkthrough {
@@ -154,6 +187,10 @@ export class Walkthrough {
   private attempts = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private loading: Promise<void> | null = null;
+  private list: readonly Tour[];
+  private source: TourSource | null = null;
+  private unsubscribeSource: (() => void) | null = null;
+  private sourceLoad = 0;
 
   constructor(private readonly config: WalkthroughConfig) {
     this.patterns = config.patterns ?? {};
@@ -166,6 +203,9 @@ export class Walkthrough {
     this.analytics = config.analytics ?? null;
     this.feedback = config.feedback ?? noFeedback;
     this.overlay = config.overlay ?? {};
+    this.list = config.tours ?? [];
+    this.source = config.source ?? null;
+    if (this.source) this.state = { ...this.state, tours: "loading" };
     for (const k of config.kinds ?? []) this.registry.registerStepKind(k);
     for (const [t, fn] of Object.entries(config.conditions ?? {})) {
       this.registry.registerCondition(t, fn);
@@ -193,11 +233,16 @@ export class Walkthrough {
 
   /** The tours this person may see. */
   tours(): Tour[] {
-    return this.config.tours.filter((t) => this.audience.canSee(t));
+    return this.list.filter((t) => this.audience.canSee(t));
   }
 
   tour(id: string): Tour | undefined {
-    return this.config.tours.find((t) => t.id === id);
+    return this.list.find((t) => t.id === id);
+  }
+
+  /** Every tour loaded, before the audience is asked. */
+  allTours(): readonly Tour[] {
+    return this.list;
   }
 
   /** The host's messages now. */
@@ -211,8 +256,101 @@ export class Walkthrough {
    */
   setMessages(messages: Messages): void {
     if (messages === this.words) return;
+    const before = this.words.locale?.();
     this.words = messages;
     this.set({});
+    // A source may send words in the reader's language only.
+    if (this.source && this.loading && messages.locale?.() !== before) {
+      void this.loadTours();
+    }
+  }
+
+  // ------------------------------------------------------------ sources
+
+  /** What the source is told: the locale, and the host's own facts. */
+  sourceContext(): SourceContext {
+    return { locale: this.words.locale?.(), ...this.config.sourceContext?.() };
+  }
+
+  /**
+   * Use `source` from now on (or none, keeping the tours loaded): its
+   * tours are loaded at once and whenever it says they changed.
+   */
+  setSource(source: TourSource | null): Promise<void> {
+    if (source === this.source && this.unsubscribeSource) return Promise.resolve();
+    this.unsubscribeSource?.();
+    this.unsubscribeSource = null;
+    this.source = source;
+    if (!source) {
+      this.set({ tours: "none" });
+      return Promise.resolve();
+    }
+    this.watch(source);
+    if (this.state.tours === "none") this.set({ tours: "loading" });
+    // Before `load()`, the first load fetches them.
+    return this.loading ? this.loadTours() : Promise.resolve();
+  }
+
+  /** Bundled tours in place of the ones loaded (a host's own loader). */
+  setTours(tours: readonly Tour[]): void {
+    this.list = tours;
+    this.set({});
+    this.bus.emit("tours", { tours: [...tours] });
+  }
+
+  private watch(source: TourSource): void {
+    this.unsubscribeSource = source.subscribe?.(() => void this.loadTours()) ?? (() => {});
+  }
+
+  /**
+   * Load the source's tours again. Each is checked against this
+   * walkthrough's kinds and conditions; one that fails is dropped and
+   * reported (the `invalid` event), and a failed load keeps the tours
+   * there were.
+   */
+  async loadTours(): Promise<void> {
+    const source = this.source;
+    if (!source) return;
+    const n = ++this.sourceLoad;
+    const v = this.config.validate;
+    try {
+      const tours = await loadTours(source, this.sourceContext(), {
+        name: "source",
+        validate:
+          v === false
+            ? undefined
+            : {
+                ...v,
+                kinds: (k) => this.registry.kind(k) !== undefined,
+                conditions: (c) => this.registry.hasCondition(c),
+              },
+        onReport: (r) => this.sourceReport(r),
+      });
+      if (n !== this.sourceLoad) return;
+      this.list = tours;
+      this.set({ tours: "ready" });
+      this.bus.emit("tours", { tours });
+      // A run whose tour is gone ends; one whose tour changed starts again.
+      const run = this.state.run;
+      const now = run ? this.tour(run.tour) : undefined;
+      if (run && !now) this.end();
+      else if (run && now && now.version !== run.version) {
+        this.enter({ ...run, version: now.version, step: 0 }, false);
+        this.set({ restarted: true });
+      }
+    } catch (error) {
+      if (n !== this.sourceLoad) return;
+      this.fail(error, "tour source");
+      if (this.state.tours === "loading") this.set({ tours: "failed" });
+    }
+  }
+
+  private sourceReport(r: SourceReport): void {
+    if (r.type === "invalid") {
+      this.bus.emit("invalid", { source: r.source, id: r.id, problems: r.problems });
+    } else {
+      this.fail(r.error, `tour source: ${r.what}${r.stale ? " (kept the last good copy)" : ""}`);
+    }
   }
 
   /**
@@ -294,6 +432,25 @@ export class Walkthrough {
   }
 
   private async doLoad(): Promise<void> {
+    if (this.source && !this.unsubscribeSource) this.watch(this.source);
+    const progress = this.loadProgress();
+    // A run kept for a reload needs its tour, which may come from the source.
+    await this.loadTours();
+    this.restoreRun();
+    await progress;
+  }
+
+  private async loadProgress(): Promise<void> {
+    try {
+      const progress = await this.store.load();
+      this.set({ progress });
+      this.bus.emit("progress", { progress });
+    } catch (error) {
+      this.fail(error, "load progress");
+    }
+  }
+
+  private restoreRun(): void {
     const kept = this.active.load();
     if (kept && !this.state.run) {
       const tour = this.tour(kept.tour);
@@ -310,13 +467,6 @@ export class Walkthrough {
       } else {
         this.active.save(null);
       }
-    }
-    try {
-      const progress = await this.store.load();
-      this.set({ progress });
-      this.bus.emit("progress", { progress });
-    } catch (error) {
-      this.fail(error, "load progress");
     }
   }
 
@@ -579,7 +729,7 @@ export class Walkthrough {
     const env = this.env();
     // A state step that took another form is a new wait: its time limit
     // starts again.
-    const raw = this.config.tours.find((t) => t.id === cur.tour.id)?.steps[cur.index];
+    const raw = this.tour(cur.tour.id)?.steps[cur.index];
     const form = raw ? this.registry.formOf(raw, env) : null;
     if (form !== this.state.form) {
       this.set({ form, since: this.now(), timedOut: false });

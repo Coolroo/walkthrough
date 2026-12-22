@@ -9,3 +9,6 @@ export * from "./tour.js";
 export * from "./events.js";
 export * from "./machine.js";
 export * from "./placement.js";
+export * from "./validate.js";
+export * from "./sources.js";
+export * from "./schema.js";

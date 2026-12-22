@@ -284,7 +284,26 @@ export function textOf(
 }
 
 /** A tour document's own words: per locale, a key's ICU pattern. */
-export type TourMessages = Readonly<Record<string, Readonly<Record<string, string>>>>;
+export type TourMessages = Readonly<Record<string, MessageTree>>;
+
+/**
+ * One locale's words in a tour document: a key's ICU pattern, flat
+ * (`"steps.open.title": "…"`) or nested (`{ steps: { open: { title: "…" } } }`).
+ */
+export type MessageTree = { readonly [key: string]: string | MessageTree };
+
+/** The pattern at `key` in one locale's words: the flat key, else the dotted path. */
+export function lookupMessage(tree: unknown, key: string): string | undefined {
+  if (!tree || typeof tree !== "object") return undefined;
+  const flat = (tree as Record<string, unknown>)[key];
+  if (typeof flat === "string") return flat;
+  let node: unknown = tree;
+  for (const part of key.split(".")) {
+    if (!node || typeof node !== "object") return undefined;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return typeof node === "string" ? node : undefined;
+}
 
 /**
  * The pattern for `locale`: the exact tag, then its language (`fr` for
@@ -300,7 +319,7 @@ function pickLocale(
   const tags = [locale, lang, "en", ...Object.keys(table)];
   for (const tag of tags) {
     const entry = table[tag];
-    const value = key === undefined ? entry : (entry as Record<string, unknown> | undefined)?.[key];
+    const value = key === undefined ? entry : lookupMessage(entry, key);
     if (typeof value === "string") return value;
   }
   return undefined;

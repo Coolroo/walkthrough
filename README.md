@@ -16,6 +16,11 @@ it, opens the page, fills the field, or waits for something to finish.
   replaced, themed by CSS custom properties, or turned off for your own CSS;
   plus headless hooks for a UI of your own.
 - **A Next.js adapter** (`@coolroo/walkthrough/next`).
+- **Tours from anywhere at run time**: a JSON Schema and a validator for
+  tour documents, and sources for a bundle, HTTP, files, an S3 bucket or a
+  database (`@coolroo/walkthrough/schema`,
+  `@coolroo/walkthrough/sources/node`), so a new tutorial needs no new
+  build of your app.
 - **Localized from the start**: no word is in the code; every string is a
   message key with English shipped, ICU plurals and select, right-to-left
   layouts, and a language change at run time.
@@ -91,7 +96,7 @@ build and never a person's run.
 | `needs` | Route parameters it needs to run (`["project"]`). |
 | `group`, `minutes`, `help` | For the panel and the done card's "Learn more". |
 | `audience` | Anything your `Audience` adapter reads. |
-| `messages` | The tour's own words per locale (`{ en: { "open.title": "…" }, fr: { … } }`). A `{ key }` text looks here first, then in your messages, so a tour stored as data needs no keys in your catalogue. |
+| `messages` | The tour's own words per locale, flat (`{ en: { "open.title": "…" } }`) or nested (`{ en: { open: { title: "…" } } }`). A `{ key }` text looks here first, then in your messages, so a tour stored as data needs no keys in your catalogue. |
 | `steps` | The steps. |
 
 **Tours are data.** A tour holds no functions and no elements: kinds and
@@ -201,7 +206,11 @@ walkthrough.setContext({ job: "done" }); // the open step is checked again
 `report`, `setSwitch`, `setPanel`, `setContext`, `signal`, `setMessages`,
 `evaluate`, `click`, `clickThen`, `current`, `canStart`, `getState`, `subscribe`, and
 `on(event, listener)` for the typed events `start`, `step`, `skip`,
-`finish`, `close`, `decline`, `rate`, `timeout`, `progress` and `error`.
+`finish`, `close`, `decline`, `rate`, `timeout`, `progress`, `error`,
+`tours` (the tours changed) and `invalid` (a source's tour was dropped).
+For tour sources: `loadTours`, `setSource`, `setTours`, `allTours`,
+`sourceContext`, and `getState().tours` (`none`, `loading`, `ready`,
+`failed`).
 
 Hooks run around each move: `beforeStep` (answer `false` to pass a step),
 `afterStep`, `onSkip`, `onFinish`, `onError`.
@@ -209,6 +218,192 @@ Hooks run around each move: `beforeStep` (answer `false` to pass a step),
 Progress writes go to your store in order. One that fails is tried again
 with exponential backoff (up to a minute apart) and is never dropped while
 the page is open.
+
+## Tour sources: tutorials as data, loaded at run time
+
+Tours can come from outside your bundle: a folder, a URL, a bucket, a
+database. Add or change a tutorial by publishing a JSON file; the app
+loads it, with no new build and no deploy.
+
+```tsx
+import { createWalkthrough, httpSource, mergeSources, staticSource } from "@coolroo/walkthrough/core";
+
+const walkthrough = createWalkthrough({
+  // Bundled tours first, then the published ones over them.
+  source: mergeSources([
+    staticSource(bundledTours),
+    httpSource({ url: "https://cdn.example.com/tutorials/index.json", ttl: 60_000 }),
+  ]),
+  // Check the documents against your anchors and your languages too.
+  validate: { anchors: Object.keys(myAnchors), locales: ["en", "fr"] },
+});
+```
+
+Or give the provider a source: `<WalkthroughProvider walkthrough={wt}
+source={source}>`. The walkthrough loads the tours at `load()`, again when
+the source says they changed (`subscribe`), and again when the locale
+changes (a source may send words in the reader's language only). Until the
+first load ends, `config.tours` show.
+
+### A tour document
+
+A tour document is JSON: the tour as above, with its words inside.
+
+```json
+{
+  "id": "export",
+  "version": 1,
+  "title": { "key": "title" },
+  "page": "/reports",
+  "steps": [
+    { "id": "open", "kind": "click", "anchor": "reports.export",
+      "title": { "key": "open.title" }, "body": { "key": "open.body" } },
+    { "id": "wait", "kind": "wait", "until": { "type": "visible", "anchor": "reports.file" },
+      "timeout": 60, "title": { "key": "wait.title" } }
+  ],
+  "messages": {
+    "en": { "title": "Export a report", "open": { "title": "Export", "body": "Press <b>Export</b>." },
+            "wait": { "title": "Your file is on its way" } },
+    "fr": { "title": "Exporter un rapport", "open": { "title": "Exporter", "body": "Appuyez sur <b>Exporter</b>." },
+            "wait": { "title": "Votre fichier arrive" } }
+  }
+}
+```
+
+**The schema and the checks.** `@coolroo/walkthrough/schema` exports
+`TOUR_SCHEMA` (JSON Schema draft 2020-12, also the file
+`@coolroo/walkthrough/tour.schema.json`, for editors) and
+`validateTour(doc, options)`. The schema holds the shape; `validateTour`
+also checks what a schema cannot:
+
+| Option | Checks |
+|---|---|
+| `kinds`, `conditions` | Every kind and condition a document names is a built-in one or one of these. Not given: not checked (a source does not know your registry; the walkthrough checks against its own). |
+| `anchors` | Every anchor is in your registry. |
+| `locales` | Every key a document names has words in each of these locales (and in each locale it declares). |
+| `tags` | The rich-text tags its words may hold (default `b`, `i`, `code`, `kbd`). A link or any other tag is an error. |
+| `previous` | The copy in use until now: a tour whose steps changed needs a higher version, and a version never goes down. |
+| `hostKey` | Keys your catalogue holds, which a document may name without words of its own. |
+
+`validateTour` never throws. It returns `{ ok, tour, problems }`, each
+problem with a `code` (`shape`, `kind`, `condition`, `anchor`, `words`,
+`tag`, `version`), a JSON `path` and a message.
+
+**Safety.** A document is data: it names kinds, conditions and anchors that
+your code registered, and it cannot run code or draw HTML. Its only link
+is `help`, which your `helpHref` turns into an address (or not).
+
+### Writing a source
+
+A source is two methods and an optional third:
+
+```ts
+interface TourSource {
+  list(context?: SourceContext): Promise<TourSummary[]>; // the tours it has now
+  get(id: string, context?: SourceContext): Promise<Tour | null>;
+  subscribe?(onChange: () => void): () => void; // tell when they changed
+}
+```
+
+`context` carries `locale`, `audience` (facts about the reader) and
+`environment`; set it with `sourceContext` in the config. A summary is a
+tour without `steps` and `messages`; an index file lists summaries.
+
+**A source never breaks the page.** Every built-in source checks each
+document (`validate`, default the shape only), drops one that fails and
+tells `onReport({ type: "invalid", id, problems })`. A fetch that fails
+keeps the last good copy and tells `onReport({ type: "failed", what,
+stale: true })`; with no good copy yet, `list` fails, and a merge passes
+over it. The walkthrough then checks every tour against its own kinds and
+conditions, drops a bad one with the `invalid` event, and keeps the tours
+it had when a load fails. To build your own source with the same cache,
+use `dataSource({ name, load, document })`.
+
+### Built-in sources
+
+**`staticSource(tours)`**: tours in your bundle, today's way, and the
+fallback under the others.
+
+**`httpSource({ url, headers?, ttl?, documentUrl?, fetch? })`**: an index
+(`{ "tours": [summary, …] }`) and one document per tour, by default
+`tours/<id>.json` beside the index. Each response is kept for `ttl` (60 s)
+and asked for again with `If-None-Match`, so an unchanged file costs a
+304. Works in the browser and on the server. `headers` may be a function
+of the context.
+
+```ts
+httpSource({ url: "/api/tutorials/index.json", headers: { authorization: `Bearer ${token}` } });
+```
+
+**`mergeSources([a, b, …])`**: in priority order. For the same id a later
+source wins, unless an earlier one has a higher version (an old published
+copy never hides a newer bundled one).
+
+**`filterSource(source, keep)`**: only the tours `keep(tour, context)`
+lets through; it sees the summary in `list` and the document in `get`.
+
+```ts
+filterSource(source, (t, ctx) => !t.audience?.environments || t.audience.environments.includes(ctx?.environment));
+```
+
+### Server-only sources
+
+`@coolroo/walkthrough/sources/node` (Node 20, Bun, Deno). None needs a
+cloud SDK or a database driver: you bring your own. Serve their tours to
+the browser through your API, so the browser never holds a key.
+
+**`fsSource({ dir, watch? })`**: a folder. With an `index.json`, the
+published layout (`index.json`, `tours/<id>.json`); without one, every
+`*.json` in it is a tour. `watch: true` loads again when a file changes
+(`close()` stops it).
+
+```ts
+const source = fsSource({ dir: "./tutorials", watch: process.env.NODE_ENV === "development" });
+```
+
+**`s3Source({ client, bucket, prefix })`**: a bucket folder with
+`index.json` and `tours/<id>.json` (without an index, every
+`tours/*.json`). `client` is two methods you implement with your own SDK
+or a signed fetch:
+
+```ts
+import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+
+const s3 = new S3Client({});
+const source = s3Source({
+  bucket: "my-tutorials",
+  prefix: "production/",
+  ttl: 60_000,
+  client: {
+    async list({ bucket, prefix }) {
+      const out = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }));
+      return (out.Contents ?? []).map((o) => ({ key: o.Key! }));
+    },
+    async get({ bucket, key }) {
+      try {
+        const out = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+        return await out.Body!.transformToString();
+      } catch (e) {
+        if ((e as { name?: string }).name === "NoSuchKey") return null;
+        throw e;
+      }
+    },
+  },
+});
+```
+
+**`sqlSource({ query })`**: your query gives the documents, as JSON text,
+objects, or rows with a `document` column.
+
+```ts
+const source = sqlSource({
+  query: async () => (await pool.query("SELECT document FROM tours WHERE published")).rows,
+});
+```
+
+The caches of these sources are per source, not per context: when the
+documents differ by reader (a locale, a side), make one source for each,
+or filter after (`filterSource`).
 
 ## Adapters
 

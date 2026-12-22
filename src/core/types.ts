@@ -6,6 +6,7 @@
  * how it goes on: its kind. Kinds and conditions are registries the host
  * extends (`registry.ts`).
  */
+import type { TourMessages } from "./messages.js";
 
 /**
  * Text a person reads: a message key with its values, resolved by the
@@ -121,7 +122,7 @@ export type Tour = {
    * "fr-CA": { … } }`): a `{ key }` text resolves here first, then through
    * the host's messages. A tour loaded as data carries its words this way.
    */
-  messages?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  messages?: TourMessages;
 };
 
 /** Where a person is in one tour, as the progress store keeps it. */

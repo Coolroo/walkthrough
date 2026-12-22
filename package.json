@@ -1,6 +1,6 @@
 {
   "name": "@coolroo/walkthrough",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "In-app tutorials that point at the real controls: a framework-free core, adapters for anything the host owns, and a replaceable, themeable React UI.",
   "license": "MIT",
   "repository": {
@@ -26,7 +26,16 @@
       "types": "./dist/next/index.d.ts",
       "import": "./dist/next/index.js"
     },
+    "./schema": {
+      "types": "./dist/schema/index.d.ts",
+      "import": "./dist/schema/index.js"
+    },
+    "./sources/node": {
+      "types": "./dist/sources/node/index.d.ts",
+      "import": "./dist/sources/node/index.js"
+    },
     "./styles.css": "./dist/styles.css",
+    "./tour.schema.json": "./dist/tour.schema.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -35,7 +44,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/react/styles.css dist/styles.css",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/react/styles.css dist/styles.css && node scripts/schema.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test",
     "prepublishOnly": "npm run build && npm test",

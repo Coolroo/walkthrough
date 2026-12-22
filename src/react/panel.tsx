@@ -104,6 +104,10 @@ export function TutorialsPanel() {
     const g = tour.group ?? "";
     if (!groups.includes(g)) groups.push(g);
   }
+  const groupHeading = (g: string) => {
+    const first = list.tours.find((x) => (x.group ?? "") === g);
+    return wt.text(options.groupText?.(g, first) ?? g, undefined, first);
+  };
   const sections = [
     ...(list.forThisPage.length > 0
       ? [{ id: "wt-page", heading: t("wt.forPage"), rows: list.forThisPage.map(row) }]
@@ -111,7 +115,7 @@ export function TutorialsPanel() {
     ...groups
       .map((g) => ({
         id: `wt-group-${g}`,
-        heading: wt.text(options.groupText?.(g) ?? g),
+        heading: groupHeading(g),
         // A tour shown under "For this page" is not listed twice.
         rows: list.matches
           .filter((x) => (x.group ?? "") === g && !list.forThisPage.includes(x))

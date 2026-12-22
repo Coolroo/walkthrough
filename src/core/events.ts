@@ -1,4 +1,5 @@
 import type { ProgressSnapshot, Tour } from "./types.js";
+import type { TourProblem } from "./validate.js";
 
 /** What the walkthrough tells a listener, by event type. */
 export type WalkthroughEvents = {
@@ -12,6 +13,10 @@ export type WalkthroughEvents = {
   timeout: { tour: Tour; index: number; stepId: string };
   progress: { progress: ProgressSnapshot };
   error: { error: unknown; where: string };
+  /** The tours changed: loaded from the source, or set by the host. */
+  tours: { tours: Tour[] };
+  /** A source's tour failed its checks and was dropped. */
+  invalid: { source: string; id: string | null; problems: TourProblem[] };
 };
 
 export type EventType = keyof WalkthroughEvents;

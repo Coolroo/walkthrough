@@ -20,6 +20,7 @@ import {
   type WalkthroughState,
 } from "../core/machine.js";
 import { dirOf } from "../core/messages.js";
+import type { TourSource } from "../core/sources.js";
 import type { Text, Tour } from "../core/types.js";
 import { DEFAULT_COMPONENTS } from "./parts.js";
 import { themeStyle, type Theme } from "./theme.js";
@@ -38,8 +39,12 @@ export type WalkthroughOptions = {
   pollEvery: number;
   /** Values every step's title and body receive (`{ phase }`). */
   stepValues?: (current: Current) => Record<string, unknown>;
-  /** A group's heading in the panel; default the group's id. */
-  groupText?: (group: string) => Text;
+  /**
+   * A group's heading in the panel; default the group's id. `tour` is the
+   * group's first tour: a `{ key }` text resolves in its own words first,
+   * so a tour from a source can name its group.
+   */
+  groupText?: (group: string, tour: Tour | undefined) => Text;
   /** The groups' order; groups not named come after, in tour order. */
   groupOrder?: string[];
   /** The link "Learn more" opens for a tour's `help`, or `null`. */
@@ -82,6 +87,12 @@ export type ProviderProps = {
   /** A walkthrough made with `createWalkthrough`, or a config to make one. */
   walkthrough?: Walkthrough;
   config?: WalkthroughConfig;
+  /**
+   * Where the tours come from at run time, in place of (or as well as) a
+   * static list: `httpSource(...)`, `mergeSources([...])`, your own. Keep
+   * it stable (made once, or memoized): a new source loads the tours again.
+   */
+  source?: TourSource;
   /** Token values (`--wt-*`); any CSS value, such as `var(--brand)`. */
   theme?: Theme;
   /** `light`, `dark`, or `auto` (the system's). Default `auto`. */
@@ -102,6 +113,10 @@ export function WalkthroughProvider(props: ProviderProps) {
     () => props.walkthrough ?? createWalkthrough(props.config ?? { tours: [] }),
   );
   const wt = props.walkthrough ?? made;
+  // A source given here is the walkthrough's from now on (before its first load).
+  useEffect(() => {
+    if (props.source) void wt.setSource(props.source);
+  }, [wt, props.source]);
   useEffect(() => {
     void wt.load();
   }, [wt]);

@@ -5,6 +5,8 @@ import {
   createWalkthrough,
   memoryActiveStep,
   memoryProgress,
+  mergeSources,
+  staticSource,
   type Tour,
 } from "../src/core/index.js";
 import {
@@ -184,5 +186,47 @@ describe("the React UI", () => {
       wt.start("guide");
     });
     expect(screen.getByText("Mine: First")).toBeTruthy();
+  });
+
+  test("the provider takes a source: its tours, and a group named in a tour's own words", async () => {
+    const fromData: Tour = {
+      id: "data",
+      version: 1,
+      title: { key: "title" },
+      group: "worlds",
+      groupTitle: { key: "group" },
+      steps: [{ id: "one", kind: "show", anchor: "a", title: { key: "one" } }],
+      messages: { en: { title: "From the bucket", group: "Worlds and files", one: "Look" } },
+    } as Tour;
+    const anchors = fakeAnchors();
+    anchors.present.add("a");
+    const wt = createWalkthrough({
+      tours: [guide],
+      anchors,
+      router: fakeRouter("/home"),
+      progress: memoryProgress(),
+      active: memoryActiveStep(),
+    });
+    const source = mergeSources([staticSource([guide]), staticSource([fromData])]);
+    render(
+      <WalkthroughProvider
+        walkthrough={wt}
+        source={source}
+        options={{
+          groupText: (g, tour) =>
+            (tour as { groupTitle?: { key: string } } | undefined)?.groupTitle ?? g,
+        }}
+      >
+        <TutorialsLauncher />
+        <TutorialsPanel />
+      </WalkthroughProvider>,
+    );
+    await act(async () => {
+      await wt.load();
+    });
+    act(() => fireEvent.click(screen.getByText("Tutorials")));
+    expect(screen.getByText("0 of 2 done")).toBeTruthy();
+    expect(screen.getByText("From the bucket")).toBeTruthy();
+    expect(screen.getByText("Worlds and files")).toBeTruthy();
   });
 });
