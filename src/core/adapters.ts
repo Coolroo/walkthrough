@@ -1,0 +1,361 @@
+/**
+ * The interfaces a host implements, each with a small default. Everything
+ * the library does not own goes through one of these: finding a control,
+ * the router, where progress is kept, words, who sees what, counts,
+ * feedback, and where the layer draws.
+ */
+import { matchRoute, type ParamPatterns } from "./routes.js";
+import type {
+  ActiveRun,
+  ProgressChange,
+  ProgressSnapshot,
+  Text,
+  Tour,
+  TourProgress,
+} from "./types.js";
+
+
+// ---------------------------------------------------------------- anchors
+
+/** How an anchor id finds its element on the page. */
+export interface AnchorResolver {
+  /** The element drawn for `id` (and `key`), or `null`. */
+  find(id: string, key?: string): HTMLElement | null;
+  /**
+   * When the anchor is not drawn because it is inside a closed menu: the
+   * drawn element that holds it (the menu's trigger), or `null`. A `go` or
+   * `click` step then points at the holder first.
+   */
+  holder?(id: string, key?: string): HTMLElement | null;
+  /**
+   * Open whatever holds the anchor (a menu), so a `show` step can point at
+   * the anchor itself. A host hook; without it, the step points at the
+   * holder.
+   */
+  reveal?(id: string, key?: string): void | Promise<void>;
+}
+
+/**
+ * The default: `[data-tour="id"]`, with `[data-tour-key="key"]` for a
+ * keyed one, the first that is drawn (a hidden copy is passed over).
+ */
+export function dataAttributeAnchors(
+  opts: {
+    attribute?: string;
+    keyAttribute?: string;
+    /** Lists, space separated, the anchor ids a closed menu holds. */
+    holdsAttribute?: string;
+    root?: () => ParentNode;
+    reveal?: (id: string, key?: string) => void | Promise<void>;
+  } = {},
+): AnchorResolver {
+  const attr = opts.attribute ?? "data-tour";
+  const keyAttr = opts.keyAttribute ?? "data-tour-key";
+  const holds = opts.holdsAttribute ?? "data-tour-holds";
+  const esc = (s: string) => s.replace(/["\\]/g, (c) => `\\${c}`);
+  const drawn = (sel: string): HTMLElement | null => {
+    if (typeof document === "undefined") return null;
+    const root = opts.root?.() ?? document;
+    for (const el of root.querySelectorAll<HTMLElement>(sel)) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 || r.height > 0) return el;
+    }
+    return null;
+  };
+  return {
+    find: (id, key) =>
+      drawn(
+        `[${attr}="${esc(id)}"]` +
+          (key === undefined ? "" : `[${keyAttr}="${esc(key)}"]`),
+      ),
+    holder: (id) => drawn(`[${holds}~="${esc(id)}"]`),
+    reveal: opts.reveal,
+  };
+}
+
+/** The attributes that make an element anchor `id`, to spread on it. */
+export function anchorProps(
+  id: string,
+  key?: string,
+): { "data-tour": string; "data-tour-key"?: string } {
+  return key === undefined
+    ? { "data-tour": id }
+    : { "data-tour": id, "data-tour-key": key };
+}
+
+// ----------------------------------------------------------------- router
+
+/** The host's router. */
+export interface Router {
+  /** The current path, without the origin. */
+  path(): string;
+  navigate(path: string): void;
+  /** Call `listener` when the path changes; answers the unsubscribe. */
+  subscribe(listener: () => void): () => void;
+  /** Whether `path` is `pattern`'s page; the default is `matchRoute`. */
+  matches?(pattern: string, path: string, params: Record<string, string>): boolean;
+}
+
+/**
+ * A router over the History API: `navigate` pushes a state, and a change
+ * is heard on `popstate` and on the router's own pushes. A host with its
+ * own router uses its adapter (`@coolroo/walkthrough/next` for Next.js).
+ */
+export function historyRouter(patterns: ParamPatterns = {}): Router {
+  const listeners = new Set<() => void>();
+  const tell = () => listeners.forEach((l) => l());
+  return {
+    path: () =>
+      typeof window === "undefined" ? "/" : window.location.pathname,
+    navigate(path) {
+      window.history.pushState(null, "", path);
+      tell();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      if (listeners.size === 1 && typeof window !== "undefined") {
+        window.addEventListener("popstate", tell);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0 && typeof window !== "undefined") {
+          window.removeEventListener("popstate", tell);
+        }
+      };
+    },
+    matches: (pattern, path, params) => matchRoute(pattern, path, params, patterns),
+  };
+}
+
+// --------------------------------------------------------------- progress
+
+/** Where a person's progress and switches are kept. */
+export interface ProgressStore {
+  load(): Promise<ProgressSnapshot>;
+  /**
+   * Write one change. May answer the snapshot as saved; the library then
+   * uses it in place of its own copy.
+   */
+  save(change: ProgressChange): Promise<ProgressSnapshot | void>;
+}
+
+/** No progress and both switches on. */
+export const EMPTY_PROGRESS: ProgressSnapshot = {
+  tours: [],
+  switches: { offers: true, marks: true },
+};
+
+/** `snapshot` after `change`, with `now` (unix seconds) on a tour's row. */
+export function applyChange(
+  snapshot: ProgressSnapshot,
+  change: ProgressChange,
+  now: number,
+): ProgressSnapshot {
+  const t = change.tour;
+  const tours: TourProgress[] = t
+    ? [...snapshot.tours.filter((r) => r.id !== t.id), { ...t, at: now }]
+    : snapshot.tours;
+  return {
+    tours,
+    switches: { ...snapshot.switches, ...change.switches },
+  };
+}
+
+const nowSecs = () => Math.floor(Date.now() / 1000);
+
+/** Progress in memory: gone on a reload. For tests and examples. */
+export function memoryProgress(
+  initial: ProgressSnapshot = EMPTY_PROGRESS,
+): ProgressStore {
+  let snap = initial;
+  return {
+    load: async () => snap,
+    save: async (change) => {
+      snap = applyChange(snap, change, nowSecs());
+      return snap;
+    },
+  };
+}
+
+/** Progress in `localStorage` under `key`: this browser only. */
+export function localStorageProgress(key = "walkthrough.progress"): ProgressStore {
+  const read = (): ProgressSnapshot => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as ProgressSnapshot) : EMPTY_PROGRESS;
+    } catch {
+      return EMPTY_PROGRESS;
+    }
+  };
+  return {
+    load: async () => read(),
+    save: async (change) => {
+      const snap = applyChange(read(), change, nowSecs());
+      try {
+        window.localStorage.setItem(key, JSON.stringify(snap));
+      } catch {
+        // Storage refused: the change lives until the reload.
+      }
+      return snap;
+    },
+  };
+}
+
+// ------------------------------------------------------------ active step
+
+/** Where the tour on screen is kept across a reload or a remount. */
+export interface ActiveStepStore {
+  load(): ActiveRun | null;
+  save(run: ActiveRun | null): void;
+}
+
+/** A stored value as a run, or `null`. */
+export function parseActiveRun(raw: string | null): ActiveRun | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<ActiveRun>;
+    const params =
+      v.params && typeof v.params === "object"
+        ? Object.fromEntries(
+            Object.entries(v.params).filter(
+              (e): e is [string, string] => typeof e[1] === "string",
+            ),
+          )
+        : {};
+    if (
+      typeof v.tour === "string" &&
+      typeof v.version === "number" &&
+      typeof v.step === "number" &&
+      v.step >= 0
+    ) {
+      return { tour: v.tour, version: v.version, step: v.step, params };
+    }
+  } catch {
+    // Not ours, or cut short.
+  }
+  return null;
+}
+
+/** The default: `sessionStorage` under `key`, this tab only. */
+export function sessionActiveStep(key = "walkthrough.active"): ActiveStepStore {
+  const store = (): Storage | null => {
+    try {
+      return typeof window === "undefined" ? null : window.sessionStorage;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    load() {
+      try {
+        return parseActiveRun(store()?.getItem(key) ?? null);
+      } catch {
+        return null;
+      }
+    },
+    save(run) {
+      try {
+        if (run) store()?.setItem(key, JSON.stringify(run));
+        else store()?.removeItem(key);
+      } catch {
+        // Refused: the run works until a reload.
+      }
+    },
+  };
+}
+
+/** The active step in memory. */
+export function memoryActiveStep(): ActiveStepStore {
+  let run: ActiveRun | null = null;
+  return {
+    load: () => run,
+    save: (r) => {
+      run = r;
+    },
+  };
+}
+
+// --------------------------------------------------------------- audience
+
+/** Who may see and run a tour. */
+export interface Audience {
+  /** Whether the tour shows at all for this person. */
+  canSee(tour: Tour): boolean;
+  /** Why it cannot start now (it shows, without Start), or `null`. */
+  blocked?(tour: Tour): Text | null;
+}
+
+/** The default: everyone sees every tour. */
+export const everyone: Audience = { canSee: () => true };
+
+// -------------------------------------------------------------- analytics
+
+/** What the library counts. Codes only: no words, no person. */
+export type AnalyticsEvent = {
+  type:
+    | "started"
+    | "step_shown"
+    | "step_done"
+    | "skipped"
+    | "finished"
+    | "declined"
+    | "anchor_missing"
+    | "timed_out";
+  tour: string;
+  version: number;
+  step: string | null;
+  index: number | null;
+};
+
+export interface Analytics {
+  track(event: AnalyticsEvent): void;
+}
+
+/** The default: nothing is counted. */
+export const noAnalytics: Analytics = { track: () => {} };
+
+// --------------------------------------------------------------- feedback
+
+/** Where "Was this helpful?" and "Something wrong here?" go. */
+export interface Feedback {
+  /** The answer to "Was this helpful?". It is also kept with progress. */
+  rate?(input: { tour: Tour; helpful: boolean }): void | Promise<void>;
+  /**
+   * Open the host's way to write to it: from a step (`step` set), from the
+   * done card (`helpful` given) or from the panel.
+   */
+  report?(input: {
+    tour: Tour;
+    step: string | null;
+    helpful: boolean | null;
+  }): void;
+}
+
+/** The default: no feedback sink; its links do not show. */
+export const noFeedback: Feedback = {};
+
+// ---------------------------------------------------------------- overlay
+
+/** Where the tour's layer draws, and when it hides. */
+export interface Overlay {
+  /** The portal target; default `document.body`. */
+  container?(): HTMLElement | null;
+  /**
+   * The modal an anchor is inside, if any: the card then draws inside it,
+   * so a focus trap or an outside-click rule keeps it. Default:
+   * `el.closest('[role="dialog"]')`.
+   */
+  dialogOf?(el: HTMLElement): HTMLElement | null;
+  /** The layer's z-index; default the `--wt-z` token. */
+  zIndex?: number;
+  /** Whether the layer hides now (another layer is open). */
+  hidden?(): boolean;
+  /** Call `listener` when `hidden()` may have changed. */
+  subscribe?(listener: () => void): () => void;
+}
+
+/** The default overlay: the body, `[role="dialog"]`, never hidden. */
+export const defaultOverlay: Required<Pick<Overlay, "container" | "dialogOf">> = {
+  container: () => (typeof document === "undefined" ? null : document.body),
+  dialogOf: (el) => el.closest<HTMLElement>('[role="dialog"]'),
+};

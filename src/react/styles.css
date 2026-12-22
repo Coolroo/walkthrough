@@ -1,0 +1,622 @@
+/*
+ * @coolroo/walkthrough default styles. Every rule is under `.wt-styled`
+ * (off with the provider's `unstyled`), and every value comes from a
+ * `--wt-*` token: set them in your CSS or through the `theme` prop.
+ */
+
+.wt-root {
+  --wt-bg: #ffffff;
+  --wt-fg: #16181d;
+  --wt-muted: #5c6370;
+  --wt-border: #dfe2e7;
+  --wt-accent: #e8590c;
+  --wt-accent-fg: #ffffff;
+  --wt-success: #2f9e44;
+  --wt-radius: 12px;
+  --wt-shadow: 0 12px 32px rgba(10, 12, 16, 0.22);
+  --wt-spotlight-color: 6, 7, 9;
+  --wt-spotlight-opacity: 0.55;
+  --wt-ring: var(--wt-accent);
+  --wt-ring-width: 2px;
+  --wt-card-width: 320px;
+  --wt-panel-width: 392px;
+  --wt-z: 70;
+  --wt-font: inherit;
+  --wt-motion: 160ms;
+}
+
+.wt-root[data-wt-mode="dark"] {
+  --wt-bg: #17191e;
+  --wt-fg: #eceef2;
+  --wt-muted: #9aa1ad;
+  --wt-border: #2c3038;
+  --wt-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --wt-spotlight-opacity: 0.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wt-root[data-wt-mode="auto"] {
+    --wt-bg: #17191e;
+    --wt-fg: #eceef2;
+    --wt-muted: #9aa1ad;
+    --wt-border: #2c3038;
+    --wt-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --wt-spotlight-opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-root {
+    --wt-motion: 0s;
+  }
+}
+
+/* The layer: nothing in it takes a click but the card. */
+.wt-styled[data-wt-layer] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--wt-z);
+  pointer-events: none;
+  font-family: var(--wt-font);
+}
+
+.wt-styled .wt-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.wt-styled .wt-spotlight {
+  position: fixed;
+  border-radius: calc(var(--wt-radius) - 2px);
+  box-shadow:
+    0 0 0 var(--wt-ring-width) var(--wt-ring),
+    0 0 0 9999px rgba(var(--wt-spotlight-color), var(--wt-spotlight-opacity));
+  transition:
+    top var(--wt-motion),
+    left var(--wt-motion),
+    width var(--wt-motion),
+    height var(--wt-motion);
+  pointer-events: none;
+}
+
+.wt-styled .wt-dim {
+  position: fixed;
+  inset: 0;
+  background: rgba(var(--wt-spotlight-color), var(--wt-spotlight-opacity));
+  pointer-events: none;
+}
+
+.wt-styled .wt-pulse {
+  animation: wt-pulse 1.6s ease-out infinite;
+}
+
+@keyframes wt-pulse {
+  0%,
+  100% {
+    outline: 0 solid transparent;
+  }
+  50% {
+    outline: 4px solid color-mix(in srgb, var(--wt-ring) 35%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-styled .wt-pulse {
+    animation: none;
+  }
+}
+
+/* The card. */
+.wt-styled .wt-card {
+  position: fixed;
+  box-sizing: border-box;
+  width: var(--wt-card-width);
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--wt-bg);
+  color: var(--wt-fg);
+  border: 1px solid var(--wt-border);
+  border-radius: var(--wt-radius);
+  box-shadow: var(--wt-shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: auto;
+  outline: none;
+  overflow-wrap: anywhere;
+  transition:
+    top var(--wt-motion),
+    left var(--wt-motion);
+}
+
+.wt-styled .wt-card.wt-offer {
+  right: 72px;
+  bottom: 24px;
+  z-index: var(--wt-z);
+}
+
+.wt-styled .wt-card.wt-offer.wt-docked {
+  right: 16px;
+  left: 16px;
+  bottom: 16px;
+  width: auto;
+}
+
+.wt-styled .wt-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--wt-bg);
+  border: 1px solid var(--wt-border);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.wt-styled .wt-arrow-bottom {
+  top: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.wt-styled .wt-arrow-top {
+  top: 100%;
+  border-left: 0;
+  border-top: 0;
+}
+
+.wt-styled .wt-arrow-right {
+  left: 0;
+  border-right: 0;
+  border-top: 0;
+}
+
+.wt-styled .wt-arrow-left {
+  left: 100%;
+  border-left: 0;
+  border-bottom: 0;
+}
+
+.wt-styled .wt-arrow-top,
+.wt-styled .wt-arrow-bottom {
+  margin-left: 0;
+}
+
+.wt-styled .wt-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--wt-muted);
+  font-size: 11px;
+}
+
+.wt-styled .wt-bar {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--wt-border);
+}
+
+.wt-styled .wt-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--wt-accent);
+  transition: width var(--wt-motion);
+}
+
+.wt-styled .wt-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wt-styled .wt-body,
+.wt-styled .wt-note,
+.wt-styled .wt-waiting {
+  margin: 0;
+}
+
+.wt-styled .wt-note {
+  color: var(--wt-muted);
+  font-size: 12px;
+}
+
+.wt-styled .wt-waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wt-muted);
+}
+
+.wt-styled .wt-clock {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--wt-accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: wt-spin 1s linear infinite;
+}
+
+@keyframes wt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wt-styled .wt-actions,
+.wt-styled .wt-rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.wt-styled .wt-grow {
+  flex: 1;
+}
+
+.wt-styled .wt-actions.wt-end {
+  justify-content: flex-end;
+}
+
+.wt-styled .wt-button {
+  font: inherit;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: calc(var(--wt-radius) - 4px);
+  border: 1px solid var(--wt-border);
+  background: transparent;
+  color: var(--wt-fg);
+  cursor: pointer;
+}
+
+.wt-styled .wt-button:hover {
+  border-color: var(--wt-accent);
+}
+
+.wt-styled .wt-button.wt-primary {
+  background: var(--wt-accent);
+  border-color: var(--wt-accent);
+  color: var(--wt-accent-fg);
+}
+
+.wt-styled .wt-link {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wt-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.wt-styled .wt-report {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+.wt-styled :is(.wt-button, .wt-link, .wt-launcher, .wt-switch, .wt-close):focus-visible {
+  outline: 2px solid var(--wt-ring);
+  outline-offset: 2px;
+}
+
+.wt-styled .wt-tick {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--wt-success);
+  position: relative;
+}
+
+.wt-styled .wt-tick::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 6px;
+  width: 6px;
+  height: 11px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* Docked: the bottom of a phone, the card spans it. */
+.wt-styled .wt-card.wt-docked {
+  max-width: none;
+}
+
+/* The launcher: a tab on the screen's right edge. */
+.wt-styled .wt-launcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 6px;
+  writing-mode: vertical-rl;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wt-fg);
+  background: var(--wt-bg);
+  border: 1px solid color-mix(in srgb, var(--wt-accent) 50%, transparent);
+  border-right: 0;
+  border-radius: calc(var(--wt-radius) - 6px) 0 0 calc(var(--wt-radius) - 6px);
+  box-shadow: var(--wt-shadow);
+  cursor: pointer;
+}
+
+.wt-styled[data-wt-launcher="edge"] .wt-launcher {
+  position: fixed;
+  top: 40%;
+  right: 0;
+  z-index: calc(var(--wt-z) - 30);
+}
+
+.wt-styled .wt-launcher-icon {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--wt-accent);
+  border-radius: 2px;
+}
+
+.wt-styled .wt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wt-accent);
+}
+
+/* The panel. */
+.wt-styled .wt-panel-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--wt-z);
+  background: rgba(var(--wt-spotlight-color), 0.35);
+}
+
+.wt-styled .wt-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--wt-z);
+  box-sizing: border-box;
+  width: var(--wt-panel-width);
+  max-width: 100vw;
+  display: flex;
+  flex-direction: column;
+  background: var(--wt-bg);
+  color: var(--wt-fg);
+  border-left: 1px solid var(--wt-border);
+  box-shadow: var(--wt-shadow);
+  font-family: var(--wt-font);
+  font-size: 13px;
+}
+
+.wt-styled[data-wt-phone] .wt-panel {
+  top: auto;
+  left: 0;
+  width: auto;
+  max-height: 90vh;
+  border-left: 0;
+  border-top: 1px solid var(--wt-border);
+  border-radius: var(--wt-radius) var(--wt-radius) 0 0;
+}
+
+.wt-styled .wt-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 10px;
+}
+
+.wt-styled .wt-panel-head .wt-title {
+  flex: 1;
+}
+
+.wt-styled .wt-close {
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--wt-muted);
+  cursor: pointer;
+}
+
+.wt-styled .wt-search {
+  margin: 0 20px 8px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--wt-fg);
+  background: transparent;
+  border: 1px solid var(--wt-border);
+  border-radius: calc(var(--wt-radius) - 4px);
+}
+
+.wt-styled .wt-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 20px 12px;
+}
+
+.wt-styled .wt-section-head {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wt-muted);
+}
+
+.wt-styled .wt-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wt-styled .wt-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--wt-border);
+  border-radius: calc(var(--wt-radius) - 2px);
+}
+
+.wt-styled .wt-row-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--wt-border);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+}
+
+.wt-styled .wt-row-started {
+  border-color: var(--wt-accent);
+  color: var(--wt-accent);
+}
+
+.wt-styled .wt-row-done {
+  background: var(--wt-success);
+  border-color: var(--wt-success);
+}
+
+.wt-styled .wt-row-skipped::after {
+  content: "";
+  width: 8px;
+  border-top: 1.5px solid var(--wt-muted);
+}
+
+.wt-styled .wt-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+.wt-styled .wt-row-text p {
+  margin: 0;
+}
+
+.wt-styled .wt-row-title {
+  font-weight: 600;
+}
+
+.wt-styled .wt-row-summary,
+.wt-styled .wt-row-meta {
+  color: var(--wt-muted);
+}
+
+.wt-styled .wt-row-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.wt-styled .wt-panel-foot {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--wt-border);
+}
+
+.wt-styled .wt-switches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wt-styled .wt-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wt-styled .wt-switch {
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: var(--wt-border);
+  cursor: pointer;
+}
+
+.wt-styled .wt-switch[aria-checked="true"] {
+  background: var(--wt-accent);
+}
+
+.wt-styled .wt-switch > span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left var(--wt-motion);
+}
+
+.wt-styled .wt-switch[aria-checked="true"] > span {
+  left: 21px;
+}
+
+.wt-styled .wt-close-icon {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.wt-styled .wt-close-icon::before,
+.wt-styled .wt-close-icon::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 14px;
+  border-top: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.wt-styled .wt-close-icon::after {
+  transform: rotate(-45deg);
+}
+
+/* Right to left: the launcher, the panel and the offer go to the left. */
+.wt-styled[dir="rtl"][data-wt-launcher="edge"] .wt-launcher {
+  right: auto;
+  left: 0;
+  border-right: 1px solid color-mix(in srgb, var(--wt-accent) 50%, transparent);
+  border-left: 0;
+  border-radius: 0 calc(var(--wt-radius) - 6px) calc(var(--wt-radius) - 6px) 0;
+}
+
+.wt-styled[dir="rtl"] .wt-panel {
+  right: auto;
+  left: 0;
+  border-left: 0;
+  border-right: 1px solid var(--wt-border);
+}
+
+.wt-styled[dir="rtl"] .wt-card.wt-offer {
+  right: auto;
+  left: 72px;
+}

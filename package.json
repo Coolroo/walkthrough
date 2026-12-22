@@ -1,0 +1,83 @@
+{
+  "name": "@coolroo/walkthrough",
+  "version": "0.1.0",
+  "description": "In-app tutorials that point at the real controls: a framework-free core, adapters for anything the host owns, and a replaceable, themeable React UI.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Coolroo/walkthrough.git"
+  },
+  "homepage": "https://github.com/Coolroo/walkthrough#readme",
+  "bugs": "https://github.com/Coolroo/walkthrough/issues",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    },
+    "./next": {
+      "types": "./dist/next/index.d.ts",
+      "import": "./dist/next/index.js"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/react/styles.css dist/styles.css",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test",
+    "prepublishOnly": "npm run build && npm test",
+    "vendor": "sh scripts/vendor.sh"
+  },
+  "peerDependencies": {
+    "next": ">=14",
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "20.0.11",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.0",
+    "@types/bun": "1.3.0",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.5",
+    "next": "15.5.24",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "typescript": "5.9.3"
+  },
+  "keywords": [
+    "tutorial",
+    "onboarding",
+    "product-tour",
+    "walkthrough",
+    "react",
+    "nextjs"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
