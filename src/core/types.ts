@@ -19,7 +19,7 @@ export type Text =
   | { locales: Record<string, string>; values?: Record<string, unknown> };
 
 /** A condition: a registered type and its own fields (`conditions.ts`). */
-export type Condition = { type: string; [field: string]: unknown };
+export type Condition = { readonly type: string; readonly [field: string]: unknown };
 
 /** What every step has. A kind adds its own fields. */
 export type StepBase = {
@@ -37,6 +37,12 @@ export type StepBase = {
   until?: Condition;
   /** Seconds before the step says it takes longer than usual. */
   timeout?: number;
+  /**
+   * What the card says once the step passes its `timeout`, in place of the
+   * library's "This takes longer than usual." (`wt.slow`). It gets the same
+   * values as the title and body.
+   */
+  slow?: Text;
 };
 
 /** Built-in kinds and their fields. A host's kinds are `StepBase` plus its own. */
@@ -44,10 +50,26 @@ export type ShowStep = StepBase & { kind: "show" };
 export type ClickStep = StepBase & { kind: "click"; anchor: string };
 export type GoStep = StepBase & { kind: "go"; route: string };
 export type WaitStep = StepBase & { kind: "wait"; until: Condition };
-/** The person chooses a value in the field; the tour never chooses. */
-export type ChooseStep = StepBase & { kind: "choose"; anchor: string };
-/** The person types in the field; the tour never types. */
-export type FillStep = StepBase & { kind: "fill"; anchor: string };
+/**
+ * The person chooses a value in the field; the tour never chooses. With
+ * `changed`, the step waits for a value other than the one the field had
+ * when the step began (a list with one entry picked already).
+ */
+export type ChooseStep = StepBase & {
+  kind: "choose";
+  anchor: string;
+  changed?: boolean;
+};
+/**
+ * The person types in the field; the tour never types. The step goes on
+ * once the field is valid, not empty, and has kept its value for `settle`
+ * milliseconds (default 800), so it does not move on at the first letter.
+ */
+export type FillStep = StepBase & {
+  kind: "fill";
+  anchor: string;
+  settle?: number;
+};
 /**
  * One of several forms, picked by a value of the host's context: `by`
  * names the context field, `forms` maps its values (and `other`) to the
@@ -56,7 +78,7 @@ export type FillStep = StepBase & { kind: "fill"; anchor: string };
 export type StateStep = StepBase & {
   kind: "state";
   by: string;
-  forms: Record<string, Omit<Step, "id" | "kind"> & { kind: string }>;
+  forms: Readonly<Record<string, Omit<Step, "id" | "kind"> & { kind: string }>>;
 };
 /** A last card: what the person did. */
 export type DoneStep = StepBase & { kind: "done" };
@@ -88,12 +110,18 @@ export type Tour = {
   /** The page it is for: "For this page", and where it is offered. */
   page?: string;
   /** Route parameters it needs to run (`server`): see `params` in the config. */
-  needs?: string[];
+  needs?: readonly string[];
   /** A help article for "Learn more". */
   help?: string;
   /** Who may see it, read by the host's {@link Audience}. */
   audience?: unknown;
-  steps: Step[];
+  steps: readonly Step[];
+  /**
+   * The tour's own words, per locale (`{ en: { "steps.open.title": "…" },
+   * "fr-CA": { … } }`): a `{ key }` text resolves here first, then through
+   * the host's messages. A tour loaded as data carries its words this way.
+   */
+  messages?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 };
 
 /** Where a person is in one tour, as the progress store keeps it. */

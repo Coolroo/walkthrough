@@ -37,9 +37,15 @@ export const DEFAULT_MESSAGES = {
   "wt.waitingFill": "Waiting for you to fill it in.",
   "wt.waiting": "Waiting…",
   "wt.slow": "This takes longer than usual.",
+  "wt.stop": "Stop",
+  "wt.reportProblem": "Report a problem",
   "wt.looking": "Looking for this part of the page…",
-  "wt.missing": "This part of the page is not here now.",
+  "wt.missing": "This part of the page is not here now",
+  "wt.missingBody":
+    "The tutorial looked for the part for “{step}” and can not find it. Skip this step, or stop the tutorial.",
+  "wt.heldTitle": "Open the menu",
   "wt.held": "It is in this menu: open it first.",
+  "wt.heldNext": "Then: {step}",
   "wt.restarted": "This tutorial changed since you left it, so it starts again.",
   "wt.skipTitle": "Leave this tutorial?",
   "wt.skipBody": "You can replay it any time from Tutorials.",
@@ -260,20 +266,44 @@ export function textOf(
   messages: Messages,
   text: Text | undefined,
   extra?: Record<string, unknown>,
+  own?: TourMessages,
 ): string {
   if (text === undefined) return "";
   if (typeof text === "string") return text;
+  const locale = messages.locale?.() ?? "en";
   if ("locales" in text) {
-    const locale = messages.locale?.() ?? "en";
-    const lang = locale.split("-")[0]!;
-    const pattern =
-      text.locales[locale] ??
-      text.locales[lang] ??
-      Object.values(text.locales)[0] ??
-      "";
+    const pattern = pickLocale(text.locales, locale) ?? "";
     return formatMessage(pattern, { ...extra, ...text.values }, locale);
   }
+  // A tour document's own words first: a data tour needs no host keys.
+  const mine = own ? pickLocale(own, locale, text.key) : undefined;
+  if (mine !== undefined) {
+    return formatMessage(mine, { ...extra, ...text.values }, locale);
+  }
   return messages.t(text.key, { ...extra, ...text.values });
+}
+
+/** A tour document's own words: per locale, a key's ICU pattern. */
+export type TourMessages = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/**
+ * The pattern for `locale`: the exact tag, then its language (`fr` for
+ * `fr-CA`), then English, then the first given. With `key`, `table` is
+ * per locale, and the pattern is that key's.
+ */
+function pickLocale(
+  table: Readonly<Record<string, unknown>>,
+  locale: string,
+  key?: string,
+): string | undefined {
+  const lang = locale.split("-")[0]!;
+  const tags = [locale, lang, "en", ...Object.keys(table)];
+  for (const tag of tags) {
+    const entry = table[tag];
+    const value = key === undefined ? entry : (entry as Record<string, unknown> | undefined)?.[key];
+    if (typeof value === "string") return value;
+  }
+  return undefined;
 }
 
 /** The writing direction: the host's, else the document's, else `ltr`. */

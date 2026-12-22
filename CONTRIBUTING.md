@@ -17,6 +17,7 @@
 Publishing uses npm trusted publishing (OIDC): the workflow has
 `id-token: write` and no stored token. **The first publish is a one-time
 manual step:** npm can set up trusted publishing only on a package that
-exists, so a maintainer publishes 0.1.0 once by hand (`npm publish --access
-public`), then adds this repository's `release` workflow as the package's
-trusted publisher on npmjs.com. Every later version goes through a tag.
+exists, so a maintainer publishes the first version once by hand
+(`npm publish --access public`), then adds this repository's `release`
+workflow as the package's trusted publisher on npmjs.com. Every later
+version goes through a tag.

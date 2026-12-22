@@ -1,6 +1,6 @@
 {
   "name": "@coolroo/walkthrough",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "In-app tutorials that point at the real controls: a framework-free core, adapters for anything the host owns, and a replaceable, themeable React UI.",
   "license": "MIT",
   "repository": {

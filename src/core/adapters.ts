@@ -33,11 +33,19 @@ export interface AnchorResolver {
    * holder.
    */
   reveal?(id: string, key?: string): void | Promise<void>;
+  /**
+   * The value the person gave in the field `el` (an anchor of a `choose`
+   * or `fill` step), for a control the default reader does not know;
+   * `undefined` lets the default read it (`fieldValue`).
+   */
+  readValue?(el: HTMLElement): string | null | undefined;
 }
 
 /**
  * The default: `[data-tour="id"]`, with `[data-tour-key="key"]` for a
- * keyed one, the first that is drawn (a hidden copy is passed over).
+ * keyed one, the first that is drawn (a hidden copy is passed over). One
+ * inside `scope` (default: the modal open now, `defaultOverlay.openDialog`)
+ * wins over one on the page behind it, which the person cannot reach.
  */
 export function dataAttributeAnchors(
   opts: {
@@ -46,6 +54,8 @@ export function dataAttributeAnchors(
     /** Lists, space separated, the anchor ids a closed menu holds. */
     holdsAttribute?: string;
     root?: () => ParentNode;
+    /** Searched first; `null` for none. Default: the modal open now. */
+    scope?: () => ParentNode | null;
     reveal?: (id: string, key?: string) => void | Promise<void>;
   } = {},
 ): AnchorResolver {
@@ -53,14 +63,17 @@ export function dataAttributeAnchors(
   const keyAttr = opts.keyAttribute ?? "data-tour-key";
   const holds = opts.holdsAttribute ?? "data-tour-holds";
   const esc = (s: string) => s.replace(/["\\]/g, (c) => `\\${c}`);
-  const drawn = (sel: string): HTMLElement | null => {
-    if (typeof document === "undefined") return null;
-    const root = opts.root?.() ?? document;
+  const first = (root: ParentNode, sel: string): HTMLElement | null => {
     for (const el of root.querySelectorAll<HTMLElement>(sel)) {
       const r = el.getBoundingClientRect();
       if (r.width > 0 || r.height > 0) return el;
     }
     return null;
+  };
+  const drawn = (sel: string): HTMLElement | null => {
+    if (typeof document === "undefined") return null;
+    const scope = (opts.scope ?? defaultOverlay.openDialog)();
+    return (scope && first(scope, sel)) ?? first(opts.root?.() ?? document, sel);
   };
   return {
     find: (id, key) =>
@@ -336,6 +349,15 @@ export const noFeedback: Feedback = {};
 
 // ---------------------------------------------------------------- overlay
 
+/**
+ * The attribute on the walkthrough's layer (the spotlight, the step card,
+ * the panel). A host's dialog ignores "outside" events from it.
+ */
+export const LAYER_ATTRIBUTE = "data-wt-layer";
+
+/** The library's own parts, never a host's dialog: its layer and its root. */
+const OWN = `[${LAYER_ATTRIBUTE}], .wt-root`;
+
 /** Where the tour's layer draws, and when it hides. */
 export interface Overlay {
   /** The portal target; default `document.body`. */
@@ -346,6 +368,19 @@ export interface Overlay {
    * `el.closest('[role="dialog"]')`.
    */
   dialogOf?(el: HTMLElement): HTMLElement | null;
+  /**
+   * The modal open now, the top one, or `null`. A card with no control to
+   * stand beside (none named, or one missing) draws inside it, so the
+   * person can still press its buttons. Default: the last
+   * `[role="dialog"][aria-modal="true"]` that is not the library's own.
+   */
+  openDialog?(): HTMLElement | null;
+  /**
+   * Whether `dialog` is a sheet that rises from the bottom of a phone's
+   * screen: the card then docks at the top, clear of it. Default: it
+   * touches the bottom and both sides and leaves room at the top.
+   */
+  isSheet?(dialog: HTMLElement): boolean;
   /** The layer's z-index; default the `--wt-z` token. */
   zIndex?: number;
   /** Whether the layer hides now (another layer is open). */
@@ -354,8 +389,66 @@ export interface Overlay {
   subscribe?(listener: () => void): () => void;
 }
 
+/** Whether `el` is (inside) one of the walkthrough's own parts. */
+function own(el: Element): boolean {
+  return el.closest(OWN) !== null;
+}
+
 /** The default overlay: the body, `[role="dialog"]`, never hidden. */
-export const defaultOverlay: Required<Pick<Overlay, "container" | "dialogOf">> = {
+export const defaultOverlay: Required<
+  Pick<Overlay, "container" | "dialogOf" | "openDialog" | "isSheet">
+> = {
   container: () => (typeof document === "undefined" ? null : document.body),
-  dialogOf: (el) => el.closest<HTMLElement>('[role="dialog"]'),
+  dialogOf: (el) => {
+    const d = el.closest<HTMLElement>('[role="dialog"]');
+    return d && !own(d) ? d : null;
+  },
+  openDialog: () => {
+    if (typeof document === "undefined") return null;
+    const open = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+    ].filter((d) => !own(d));
+    return open[open.length - 1] ?? null;
+  },
+  isSheet: (dialog) => {
+    if (typeof window === "undefined") return false;
+    const r = dialog.getBoundingClientRect();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    return r.bottom >= h - 2 && r.left <= 2 && r.right >= w - 2 && r.top > 24;
+  },
 };
+
+/**
+ * Whether an event came from the walkthrough's layer. A modal dialog of
+ * the host must not take a press on the step card (drawn outside it) as a
+ * press outside, which would close it under the tour. Works on DOM events
+ * and on Radix-style custom events that carry `detail.originalEvent`.
+ */
+export function fromWalkthrough(event: {
+  target: EventTarget | null;
+  detail?: unknown;
+}): boolean {
+  const original = (event.detail as { originalEvent?: Event } | undefined)?.originalEvent;
+  return [event.target, original?.target].some(
+    (t) => typeof Element !== "undefined" && t instanceof Element && own(t),
+  );
+}
+
+/**
+ * An outside-event handler for a host's dialog (`onPointerDownOutside`,
+ * `onFocusOutside`, `onInteractOutside` in Radix): an event from the
+ * walkthrough's layer is cancelled (`preventDefault`) and goes no further;
+ * any other goes to `handler`.
+ */
+export function ignoreWalkthroughOutside<
+  E extends { target: EventTarget | null; detail?: unknown; preventDefault(): void },
+>(handler?: (event: E) => void): (event: E) => void {
+  return (event) => {
+    if (fromWalkthrough(event)) {
+      event.preventDefault();
+      return;
+    }
+    handler?.(event);
+  };
+}

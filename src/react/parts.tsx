@@ -78,53 +78,78 @@ function cardStyle(p: { top: number; left: number; width: number }): CSSProperti
 
 export function StepCard(p: StepCardProps) {
   const { t } = p;
+  // A missing control, or a step past its time limit: the way out, Skip
+  // this step, Stop and Report a problem, in place of the usual buttons.
+  const missing = p.status === "missing";
+  const stuck = missing || p.slow;
+  const held = p.status === "held";
   return (
     <>
       <p className="wt-title" id={p.titleId}>
-        {p.title}
+        {missing ? t("wt.missing") : held ? t("wt.heldTitle") : p.title}
       </p>
       {p.restarted ? <p className="wt-note">{t("wt.restarted")}</p> : null}
-      {p.status === "missing" ? (
-        <p className="wt-body">{t("wt.missing")}</p>
+      {missing ? (
+        <p className="wt-body">{t("wt.missingBody", { step: p.title })}</p>
+      ) : held ? (
+        <>
+          <p className="wt-body">{t("wt.held")}</p>
+          <p className="wt-note">{t("wt.heldNext", { step: p.title })}</p>
+        </>
       ) : (
         <p className="wt-body">{p.body}</p>
       )}
       {p.status === "looking" ? <p className="wt-note">{t("wt.looking")}</p> : null}
-      {p.status === "held" ? <p className="wt-note">{t("wt.held")}</p> : null}
-      {p.waiting && p.status !== "missing" ? (
+      {p.waiting && !stuck && !held ? (
         <p className="wt-waiting" aria-live="polite">
           <span className="wt-clock" aria-hidden />
           {p.waiting}
         </p>
       ) : null}
-      {p.slow ? <p className="wt-note">{t("wt.slow")}</p> : null}
-      <div className="wt-actions">
-        <button type="button" className="wt-link" onClick={p.onSkip}>
-          {t("wt.skip")}
-        </button>
-        <span className="wt-grow" />
-        {p.slow || p.status === "missing" ? (
-          <button type="button" className="wt-button" onClick={p.onSkipStep}>
+      {p.slow && !missing ? (
+        <p className="wt-slow" role="status">
+          {p.slowText}
+        </p>
+      ) : null}
+      {stuck ? (
+        <div className="wt-actions">
+          {p.onReport ? (
+            <button type="button" className="wt-link" onClick={p.onReport}>
+              {t("wt.reportProblem")}
+            </button>
+          ) : null}
+          <span className="wt-grow" />
+          <button type="button" className="wt-button" onClick={p.onStop}>
+            {t("wt.stop")}
+          </button>
+          <button type="button" className="wt-button wt-primary" onClick={p.onSkipStep}>
             {t("wt.skipStep")}
           </button>
-        ) : null}
-        {p.canBack ? (
-          <button type="button" className="wt-button" onClick={p.onBack}>
-            {t("wt.back")}
+        </div>
+      ) : (
+        <div className="wt-actions">
+          <button type="button" className="wt-link" onClick={p.onSkip}>
+            {t("wt.skip")}
           </button>
-        ) : null}
-        {p.onGo ? (
-          <button type="button" className="wt-button wt-primary" onClick={p.onGo}>
-            {t("wt.takeMeThere")}
-          </button>
-        ) : null}
-        {p.manual ? (
-          <button type="button" className="wt-button wt-primary" onClick={p.onNext}>
-            {p.index + 1 === p.total ? t("wt.done") : t("wt.next")}
-          </button>
-        ) : null}
-      </div>
-      {p.onReport ? (
+          <span className="wt-grow" />
+          {p.canBack ? (
+            <button type="button" className="wt-button" onClick={p.onBack}>
+              {t("wt.back")}
+            </button>
+          ) : null}
+          {p.onGo ? (
+            <button type="button" className="wt-button wt-primary" onClick={p.onGo}>
+              {t("wt.takeMeThere")}
+            </button>
+          ) : null}
+          {p.manual ? (
+            <button type="button" className="wt-button wt-primary" onClick={p.onNext}>
+              {p.index + 1 === p.total ? t("wt.done") : t("wt.next")}
+            </button>
+          ) : null}
+        </div>
+      )}
+      {p.onReport && !stuck ? (
         <button type="button" className="wt-link wt-report" onClick={p.onReport}>
           {t("wt.wrong")}
         </button>

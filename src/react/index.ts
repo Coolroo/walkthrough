@@ -41,4 +41,11 @@ export {
   Switches,
 } from "./parts.js";
 export { TOKENS, themeStyle, type Theme, type Token } from "./theme.js";
+export {
+  RICH_TAGS,
+  plainText,
+  renderRich,
+  type RichRenderers,
+  type RichTag,
+} from "./rich.js";
 export type * from "./types.js";

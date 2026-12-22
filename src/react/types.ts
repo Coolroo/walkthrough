@@ -31,6 +31,11 @@ export type StepCardProps = {
   waiting: string | null;
   /** The step passed its time limit. */
   slow: boolean;
+  /**
+   * What the card says once the step is slow: the step's own `slow` words,
+   * or the library's "This takes longer than usual."
+   */
+  slowText: string;
   /** The person moves it on with Next. */
   manual: boolean;
   canBack: boolean;
@@ -43,7 +48,12 @@ export type StepCardProps = {
   onBack: () => void;
   onSkip: () => void;
   onSkipStep: () => void;
-  /** "Something wrong here?"; `null` without a feedback sink. */
+  /** "Stop", the way out of a slow or missing step: asks to leave. */
+  onStop: () => void;
+  /**
+   * "Something wrong here?", and "Report a problem" on a slow or missing
+   * step; `null` without a feedback sink.
+   */
   onReport: (() => void) | null;
   t: T;
   titleId: string;

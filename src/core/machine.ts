@@ -9,7 +9,6 @@ import {
   everyone,
   historyRouter,
   memoryProgress,
-  noAnalytics,
   noFeedback,
   sessionActiveStep,
   type ActiveStepStore,
@@ -25,7 +24,13 @@ import {
 import { applyChange } from "./adapters.js";
 import { defaultMessages, textOf, uiText, type Messages } from "./messages.js";
 import { Emitter, type EventType, type Listener } from "./events.js";
-import { Registry, type ConditionFn, type Env, type StepKindDef } from "./registry.js";
+import {
+  Registry,
+  defaultSensitive,
+  type ConditionFn,
+  type Env,
+  type StepKindDef,
+} from "./registry.js";
 import { routeParams, type ParamPatterns } from "./routes.js";
 import type {
   ActiveRun,
@@ -72,7 +77,13 @@ export type WalkthroughConfig = {
   /** What a route parameter's segment looks like (`{ project: /^p-\d+$/ }`). */
   patterns?: ParamPatterns;
   /** Words for a tour that cannot start for want of a parameter. */
-  needsText?: (tour: Tour, missing: string[]) => Text;
+  needsText?: (tour: Tour, missing: readonly string[]) => Text;
+  /**
+   * Fields no `choose` or `fill` step may point at: the tour never leads a
+   * person into a password or a key. Default: password, one-time-code and
+   * card-number inputs (`defaultSensitive`); a host adds its own marks.
+   */
+  sensitive?: (el: Element) => boolean;
   /** Unix milliseconds; for tests. */
   now?: () => number;
 };
@@ -89,6 +100,11 @@ export type WalkthroughState = {
   since: number;
   /** The step passed its `timeout`. */
   timedOut: boolean;
+  /**
+   * The form a `state` step takes now (`null` for any other step). When it
+   * changes, the step's time limit starts again: it is a new wait.
+   */
+  form: string | null;
   /** The answer given on the done card, if any. */
   helpful: boolean | null;
   panel: boolean;
@@ -106,6 +122,7 @@ const INITIAL: WalkthroughState = {
   restarted: false,
   since: 0,
   timedOut: false,
+  form: null,
   helpful: null,
   panel: false,
   progress: null,
@@ -118,7 +135,8 @@ export class Walkthrough {
   readonly router: Router;
   private words: Messages;
   readonly audience: Audience;
-  readonly analytics: Analytics;
+  /** The host's counts sink; `null` when none was given (nothing is counted). */
+  readonly analytics: Analytics | null;
   readonly feedback: Feedback;
   readonly overlay: Overlay;
   readonly patterns: ParamPatterns;
@@ -128,6 +146,9 @@ export class Walkthrough {
   private readonly listeners = new Set<() => void>();
   private state: WalkthroughState = INITIAL;
   private signals = new Set<string>();
+  /** Each context field's values since the step began (`Env.seen`). */
+  private seenValues = new Map<string, Set<unknown>>();
+  private memo = new Map<string, unknown>();
   private queue: ProgressChange[] = [];
   private flushing = false;
   private attempts = 0;
@@ -142,7 +163,7 @@ export class Walkthrough {
     this.active = config.active ?? sessionActiveStep();
     this.words = config.messages ?? defaultMessages();
     this.audience = config.audience ?? everyone;
-    this.analytics = config.analytics ?? noAnalytics;
+    this.analytics = config.analytics ?? null;
     this.feedback = config.feedback ?? noFeedback;
     this.overlay = config.overlay ?? {};
     for (const k of config.kinds ?? []) this.registry.registerStepKind(k);
@@ -194,9 +215,12 @@ export class Walkthrough {
     this.set({});
   }
 
-  /** Words for a tour's `text`, with `values` added. */
-  text(text: Text | undefined, values?: Record<string, unknown>): string {
-    return textOf(this.words, text, values);
+  /**
+   * Words for a tour's `text`, with `values` added. With `tour`, a key
+   * resolves in the tour's own `messages` first.
+   */
+  text(text: Text | undefined, values?: Record<string, unknown>, tour?: Tour): string {
+    return textOf(this.words, text, values, tour?.messages);
   }
 
   /** Words for one of the library's own keys (`wt.*`). */
@@ -213,6 +237,16 @@ export class Walkthrough {
       context: this.state.context,
       signals: this.signals,
       patterns: this.patterns,
+      seen: (field) => {
+        let set = this.seenValues.get(field);
+        if (!set) {
+          set = new Set([this.state.context[field]]);
+          this.seenValues.set(field, set);
+        }
+        return set;
+      },
+      memo: this.memo,
+      now: () => this.now(),
     };
   }
 
@@ -303,6 +337,7 @@ export class Walkthrough {
   setContext(values: Record<string, unknown>): void {
     const ctx = this.state.context;
     if (Object.entries(values).every(([k, v]) => ctx[k] === v)) return;
+    for (const [k, v] of Object.entries(values)) this.seenValues.get(k)?.add(v);
     this.set({ context: { ...ctx, ...values } });
   }
 
@@ -399,6 +434,11 @@ export class Walkthrough {
   /** Pass this step without doing it (after a time limit, or a missing control). */
   skipStep(): void {
     this.next();
+  }
+
+  /** "Stop": the way out of a slow or missing step; asks once, as Skip does. */
+  stop(): void {
+    this.askSkip(true);
   }
 
   /** Ask "Leave this tutorial?", or go back to the step. */
@@ -500,6 +540,26 @@ export class Walkthrough {
     this.save({ switches: { [name]: on } });
   }
 
+  /**
+   * A click, as the page has it: whether it ends the step is decided now,
+   * while the control is still on the page (a dialog may replace it the
+   * moment it is pressed), and the step moves on after the page has handled
+   * the click (`later`, default the next task).
+   */
+  clickThen(
+    target: Element,
+    later: (go: () => void) => void = (go) => setTimeout(go, 0),
+  ): void {
+    const cur = this.current();
+    if (!cur || this.state.card !== "step") return;
+    const def = this.registry.kind(cur.step.kind);
+    if (!def?.onClick?.(cur.step, target, this.env())) return;
+    const run = this.state.run;
+    later(() => {
+      if (this.state.run === run && this.state.card === "step") this.next();
+    });
+  }
+
   /** The person clicked `target`: a `click` step may end. */
   click(target: Element): void {
     const cur = this.current();
@@ -516,9 +576,18 @@ export class Walkthrough {
   evaluate(): boolean {
     const cur = this.current();
     if (!cur || this.state.card !== "step") return false;
+    const env = this.env();
+    // A state step that took another form is a new wait: its time limit
+    // starts again.
+    const raw = this.config.tours.find((t) => t.id === cur.tour.id)?.steps[cur.index];
+    const form = raw ? this.registry.formOf(raw, env) : null;
+    if (form !== this.state.form) {
+      this.set({ form, since: this.now(), timedOut: false });
+    }
     const def = this.registry.kind(cur.step.kind);
+    if (def?.field && this.refuseSensitive(cur)) return true;
     if ((def?.advance === "auto" || cur.step.until) &&
-        this.registry.isDone(cur.step, this.env())) {
+        this.registry.isDone(cur.step, env)) {
       this.next();
       return true;
     }
@@ -531,10 +600,34 @@ export class Walkthrough {
     return false;
   }
 
-  /** The host could not find the step's control: counted once per step. */
+  /**
+   * The host could not find the step's control: counted once per step, and
+   * only when the host gave an analytics sink.
+   */
   anchorMissing(): void {
     const cur = this.current();
-    if (cur) this.track("anchor_missing", cur.tour, cur.step.id, cur.index);
+    if (cur && this.analytics) {
+      this.track("anchor_missing", cur.tour, cur.step.id, cur.index);
+    }
+  }
+
+  /**
+   * A `choose` or `fill` step on a sensitive field is a broken tour: the
+   * person is never led into a password or a key. The step is passed and
+   * the error reported (`onError`, the `error` event).
+   */
+  private refuseSensitive(cur: Current): boolean {
+    const el = cur.step.anchor ? this.anchors.find(cur.step.anchor, cur.step.key) : null;
+    const sensitive = this.config.sensitive ?? defaultSensitive;
+    if (!el || !sensitive(el)) return false;
+    this.fail(
+      new Error(
+        `walkthrough: tour ${cur.tour.id}, step ${cur.step.id} points at a sensitive field`,
+      ),
+      "sensitive field",
+    );
+    this.next();
+    return true;
   }
 
   // ---------------------------------------------------------- internals
@@ -543,8 +636,12 @@ export class Walkthrough {
     const tour = this.tour(run.tour);
     if (!tour) return;
     this.signals = new Set();
+    this.memo = new Map();
+    this.seenValues = new Map(
+      Object.entries(this.state.context).map(([k, v]) => [k, new Set([v])]),
+    );
     this.active.save(run);
-    this.set({ run, card: "step", since: this.now(), timedOut: false });
+    this.set({ run, card: "step", since: this.now(), timedOut: false, form: null });
     const cur = this.current()!;
     if (!backwards && this.config.hooks?.beforeStep?.(cur) === false) {
       this.next();
@@ -580,6 +677,7 @@ export class Walkthrough {
     step: string | null,
     index: number | null,
   ): void {
+    if (!this.analytics) return;
     try {
       this.analytics.track({ type, tour: tour.id, version: tour.version, step, index });
     } catch (error) {

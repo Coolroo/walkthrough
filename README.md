@@ -4,6 +4,8 @@ In-app tutorials that point at the real controls of your app. A step lights
 the control, says what it does, and goes on when the person does it: presses
 it, opens the page, fills the field, or waits for something to finish.
 
+![A step card beside a note's editor: "Write here, step 3 of 7", with Next and Skip tutorial, the rest of the page dimmed](docs/images/hero.webp)
+
 - **A framework-free core** (`@coolroo/walkthrough/core`): the tour model,
   registries for step kinds and conditions, a state machine with events and
   hooks, and the adapters below.
@@ -70,7 +72,8 @@ export function App() {
 }
 ```
 
-`examples/basic` uses every interface and a custom theme.
+`examples/basic` uses every interface and a custom theme; the pictures in
+this README are taken from it (`docs/images`).
 
 ## Tours
 
@@ -88,12 +91,21 @@ build and never a person's run.
 | `needs` | Route parameters it needs to run (`["project"]`). |
 | `group`, `minutes`, `help` | For the panel and the done card's "Learn more". |
 | `audience` | Anything your `Audience` adapter reads. |
+| `messages` | The tour's own words per locale (`{ en: { "open.title": "…" }, fr: { … } }`). A `{ key }` text looks here first, then in your messages, so a tour stored as data needs no keys in your catalogue. |
 | `steps` | The steps. |
+
+**Tours are data.** A tour holds no functions and no elements: kinds and
+conditions are named, and live in registries; text is a key, words per
+locale, or the tour's own `messages`. So a tour survives
+`JSON.parse(JSON.stringify(tour))`, and can be stored and loaded like any
+document. The types are read-only.
 
 Every step has `id`, `kind`, and usually `anchor` (an id, never a CSS
 selector), `key` (one of several anchors with the same id), `title`, `body`,
-`until` (a condition that ends it early) and `timeout` (seconds before "This
-takes longer than usual" with Skip this step).
+`until` (a condition that ends it early), `timeout` (seconds before the
+card says "This takes longer than usual" and offers the way out: Skip this
+step, Stop, and Report a problem when you gave a feedback sink) and `slow`
+(the step's own words for that moment, with the same values as its body).
 
 ### Step kinds
 
@@ -103,11 +115,51 @@ takes longer than usual" with Skip this step).
 | `click` | "Waiting for you to press it" | The control is pressed |
 | `go` | The link lit, "Take me there" | The path matches `route` |
 | `wait` | "Waiting…" | `until` holds |
-| `choose`, `fill` | The field lit | The person gave a valid value (the tour never types) |
+| `choose` | The field lit, "Waiting for your choice" | A valid value is picked; with `changed: true`, one other than the value it had when the step began |
+| `fill` | The field lit, "Waiting for you to fill it in" | The field is valid, not empty, and kept its value for `settle` ms (800) |
 | `state` | One of `forms`, by a context value `by` | As that form's kind |
 | `done` | The done card | Close |
 
 A step whose condition already holds passes at once.
+
+| A `click` step waits for the press | A `choose` step inside a dialog |
+|---|---|
+| ![A click step: the Save button lit, and the card says "Waiting for you to press it"](docs/images/click-step.webp) | ![A choose step inside a share dialog: the role field lit, the card drawn inside the dialog](docs/images/dialog-step.webp) |
+
+**`choose` and `fill` never act for the person.** The tour never types or
+picks a value. A field is an `input`, `select` or `textarea` (the anchor or
+the first inside it); a select drawn as a button (`role="combobox"`, such
+as Radix's `Select.Trigger`, with `data-placeholder` while nothing is
+picked); or a custom control whose picked option carries
+`aria-selected="true"`, `aria-checked="true"` or `data-state="checked"`.
+For any other control, give your anchor resolver `readValue(el)`.
+A step never points at a sensitive field: `sensitive(el)` in the config
+(default: password, one-time-code and card-number inputs) passes such a
+step and reports an error through `onError`.
+
+**A `state` step** takes one of its `forms` by a context value, and
+changes form when that value changes; each new form's `timeout` starts
+again. With `{ type: "context", field, in, after }` a step can wait for
+"running again, after it was busy":
+
+```ts
+{
+  id: "load",
+  kind: "state",
+  by: "phase",
+  forms: {
+    running: { kind: "click", anchor: "restart-now" },
+    stopped: { kind: "show", anchor: "pending-note" },
+    other: {
+      kind: "wait",
+      anchor: "status",
+      until: { type: "context", field: "phase", in: ["running", "stopped"] },
+      timeout: 180,
+      slow: { key: "app.serverSlow" },
+    },
+  },
+}
+```
 
 **Add a kind** with `kinds` in the config, or `walkthrough.registry.registerStepKind`:
 
@@ -127,7 +179,10 @@ createWalkthrough({
 
 `visible { anchor, key? }`, `dialog { open }`, `route { route }`,
 `signal { name }` (fired with `walkthrough.signal(name)`), `context { field,
-in }`, and `all`, `any`, `not` over others (`{ type: "all", of: [...] }`).
+in, after? }` (`after`: the field held one of those values since the step
+began), and `all`, `any`, `not` over others (`{ type: "all", of: [...] }`).
+A condition of your own reads `env.seen(field)` for the same history, and
+`contextIn(env, field, values, after)` does the test for you.
 Add your own:
 
 ```ts
@@ -142,9 +197,9 @@ walkthrough.setContext({ job: "done" }); // the open step is checked again
 
 `createWalkthrough(config)` makes the controller. Its methods: `load`,
 `start(id, { step?, params? })`, `resume`, `restart`, `next`, `back`,
-`askSkip`, `skip`, `skipStep`, `finish`, `close`, `decline`, `rate`,
+`askSkip`, `skip`, `skipStep`, `stop`, `finish`, `close`, `decline`, `rate`,
 `report`, `setSwitch`, `setPanel`, `setContext`, `signal`, `setMessages`,
-`evaluate`, `click`, `current`, `canStart`, `getState`, `subscribe`, and
+`evaluate`, `click`, `clickThen`, `current`, `canStart`, `getState`, `subscribe`, and
 `on(event, listener)` for the typed events `start`, `step`, `skip`,
 `finish`, `close`, `decline`, `rate`, `timeout`, `progress` and `error`.
 
@@ -165,9 +220,9 @@ the page is open.
 | `ActiveStepStore` | `sessionActiveStep(key)` | Where the open step is kept across a reload. |
 | `Messages` | `defaultMessages()` (English) | `fromMap`, `fromI18next`, `fromNextIntl`, or your own `t(key, values)`. |
 | `Audience` | `everyone` | `canSee(tour)` and `blocked(tour)` from your roles. |
-| `Analytics` | none | `track(event)`: codes only (`started`, `step_shown`, `skipped`, `finished`, `anchor_missing`, `timed_out`, …). |
+| `Analytics` | none: nothing is counted | `track(event)`: codes only (`started`, `step_shown`, `skipped`, `finished`, `anchor_missing`, `timed_out`, …). |
 | `Feedback` | none | `rate({ tour, helpful })`, and `report({ tour, step, helpful })` to open your feedback form. Its links show only when given. |
-| `Overlay` | `document.body` | `container`, `dialogOf(el)`, `zIndex`, and `hidden()`/`subscribe()` to hide the layer while another one is open. |
+| `Overlay` | `defaultOverlay`: `document.body`, `[role="dialog"]` | `container`, `dialogOf(el)`, `openDialog()`, `isSheet(dialog)`, `zIndex`, and `hidden()`/`subscribe()` to hide the layer while another one is open. |
 
 **Route parameters.** A pattern's `[name]` (or `:name`) segment is a
 parameter. `patterns` says what one looks like (`{ project: /^p-\d+$/ }`),
@@ -180,8 +235,42 @@ and `params(tour, { path, context })` gives a run its values; a tour that
 the trigger; with `dataAttributeAnchors({ reveal: (id) => openMenu(id) })`
 a `show` step opens the menu itself.
 
-**A control inside a modal dialog.** The card draws inside the dialog, so the
-dialog's focus trap and its outside-click rule keep it.
+**A control inside a modal dialog.** The card draws inside the dialog
+(`dialogOf`), so the dialog's focus trap and its outside-click rule keep it,
+and a screen reader still reaches it. A card with no control to stand
+beside (none named, or one missing) draws inside the dialog open now
+(`openDialog`). Esc there is the dialog's: it closes first. Your dialog
+should also ignore "outside" presses that come from the layer, for the
+moments the card is outside it:
+
+```tsx
+import { ignoreWalkthroughOutside } from "@coolroo/walkthrough/core";
+
+<Dialog.Content
+  onPointerDownOutside={ignoreWalkthroughOutside()}
+  onFocusOutside={ignoreWalkthroughOutside()}
+  onInteractOutside={ignoreWalkthroughOutside(myHandler)}
+/>
+```
+
+A dialog centred with a CSS `transform` is the containing block of
+`position: fixed`: the layer measures where its origin is and moves the
+card and the spotlight to match, but such a dialog with `overflow: hidden`
+also clips them. Centre dialogs without a transform (`inset: 0; margin:
+auto; height: fit-content`) where tours point into them.
+
+**A control that is missing.** The card says "Looking for this part of
+the page…", and after `missingAfter` (8 s) moves to the middle of the
+screen: "This part of the page is not here now", with Skip this step and
+Stop. The `anchor_missing` count goes to your analytics sink, once per
+step, only when you gave one.
+
+![On a phone, the step card docked at the bottom of the screen, the lit note above it](docs/images/phone-docked.webp)
+
+**On a phone** the card docks at the bottom, and the page scrolls so the
+control is above it. A control in a sheet that rises from the bottom
+(`isSheet`) puts the card at the top. A control inside a closed menu lights
+the menu's trigger (`data-tour-holds`) with "Open the menu" first.
 
 ## Words and languages
 
@@ -197,10 +286,15 @@ not give falls back to English. A tour's text is a key
 - `fromI18next(i18n)`: i18next (with its ICU plugin for plurals).
 - `fromNextIntl(t, { locale, prefix: "tutorials.ui." })`: next-intl or
   FormatJS; `prefix` puts the library's keys under yours.
-- Rich text in a body: the provider's `options.richText(text, values)`
-  returns React nodes; never HTML strings.
+- Rich text in a body is a small tag set, never HTML: `<b>`, `<i>`,
+  `<code>` and `<kbd>` are drawn (`renderRich`); any other tag stays as
+  text, so words from a stored tour can not inject markup. Titles, the
+  live region and search use the words without tags (`plainText`). For
+  your own elements, pass `options.richText(text, values, tour)`.
 - Right to left: `dir` from your messages or the document. Placement,
   arrows, docking, the launcher and the arrow keys mirror.
+
+![A right-to-left step: the page and the card mirrored, Next on the left and the launcher on the left edge](docs/images/rtl-step.webp)
 - `walkthrough.setMessages(m)` after a language change draws the open step
   again in the new language.
 - Search in the panel is locale-aware and ignores case and accents.
@@ -212,6 +306,10 @@ not give falls back to English. A tour's text is a key
 `options`. Mount `TourHost` once; put `TutorialsLauncher`
 (`placement="edge" | "inline"`), `TutorialsPanel`, `TutorialOffer` and
 `WalkthroughSwitches` where you want them.
+
+| The tutorials panel | A first-visit offer | The done card |
+|---|---|---|
+| ![The tutorials panel: search, "For this page" with a tutorial at step 4 of 7 and Resume, another group with Start, and the switches](docs/images/panel.webp) | ![A small card offering a tutorial on a first visit, with Not now and Start tutorial](docs/images/offer.webp) | ![The done card: "You finished", what the person did, "Was this helpful?" with Yes and No](docs/images/done-card.webp) |
 
 **Replace any piece** through `components`: `StepCard`, `Spotlight`,
 `Arrow`, `Progress`, `SkipConfirm`, `DoneCard`, `Launcher`, `Panel`,
@@ -229,6 +327,10 @@ step's words receive), `groupText`, `groupOrder`, `helpHref`, `switches`,
 ### Theme tokens
 
 Set `--wt-<token>` in your CSS, or pass `theme={{ accent: "var(--brand)" }}`.
+
+| Light, with the app's accent | Dark | A theme of its own |
+|---|---|---|
+| ![A step card in the light mode, in the app's indigo accent](docs/images/hero.webp) | ![The same step card in the dark mode](docs/images/show-step-dark.webp) | ![A step card in a custom theme: serif font, cream card, teal accent and square corners, set only through tokens](docs/images/custom-theme.webp) |
 
 | Token | Sets |
 |---|---|

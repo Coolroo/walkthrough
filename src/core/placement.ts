@@ -29,6 +29,11 @@ export type PlaceInput = {
   dock?: Dock;
   /** A phone: the card docks, at the bottom unless the control is there. */
   phone?: boolean;
+  /**
+   * The control is in a sheet that rises from the bottom (a phone's
+   * dialog): a docked card goes to the top, clear of the sheet.
+   */
+  sheet?: boolean;
   gap?: number;
   margin?: number;
   /** Right to left: sides and docking mirror. */
@@ -62,6 +67,8 @@ export function placeCard(input: PlaceInput): Placement {
     if (input.dir === "rtl") {
       dock = dock === "bottom-right" ? "bottom-left" : dock === "bottom-left" ? "bottom-right" : dock;
     }
+    // Clear of a sheet that rises from the bottom.
+    if (target && input.sheet) dock = "top";
     // On a phone the card must not hide the control: up when it is low.
     if (target && dock !== "top") {
       const cardTop = viewport.height - m - card.height;

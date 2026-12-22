@@ -226,6 +226,24 @@
   font-size: 12px;
 }
 
+/* Rich text in a body: the small tag set. */
+.wt-styled .wt-body :is(code, kbd) {
+  font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 0 4px;
+  border: 1px solid var(--wt-border);
+  border-radius: 4px;
+}
+
+/* A step past its time limit: what is happening, before the way out. */
+.wt-styled .wt-slow {
+  margin: 0;
+  padding: 6px 10px;
+  border-inline-start: 3px solid var(--wt-accent);
+  background: color-mix(in srgb, var(--wt-accent) 8%, transparent);
+  border-radius: 4px;
+  font-weight: 600;
+}
+
 .wt-styled .wt-waiting {
   display: flex;
   align-items: center;

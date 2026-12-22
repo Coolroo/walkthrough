@@ -18,6 +18,7 @@ import {
   useWalkthroughContext,
   useWalkthroughState,
 } from "./context.js";
+import { plainText } from "./rich.js";
 
 /**
  * The step on screen, with its words: for a custom UI. `null` when no tour
@@ -37,8 +38,8 @@ export function useStep(): (Current & {
   const values = options.stepValues?.(cur) ?? {};
   return {
     ...cur,
-    title: wt.text(cur.step.title, values),
-    body: wt.text(cur.step.body, values),
+    title: plainText(wt.text(cur.step.title, values, cur.tour)),
+    body: wt.text(cur.step.body, values, cur.tour),
     total: cur.tour.steps.length,
     manual: wt.registry.kind(cur.step.kind)?.advance !== "auto",
   };
@@ -82,7 +83,7 @@ export function useTutorials(query = ""): {
   const matches = searchTours(
     tours,
     query,
-    (t) => [wt.text(t.title), wt.text(t.summary)].join(" "),
+    (t) => plainText([wt.text(t.title, undefined, t), wt.text(t.summary, undefined, t)].join(" ")),
     wt.messages.locale?.() ?? "en",
   );
   return {

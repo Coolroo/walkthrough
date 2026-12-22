@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  contextIn,
+  fromMap,
+  textOf,
   dataAttributeAnchors,
+  defaultSensitive,
+  fieldValue,
   defaultMessages,
   defineTour,
   doneCount,
@@ -85,6 +90,9 @@ describe("registry", () => {
     context: { phase: "ready" },
     signals: new Set(["saved"]),
     patterns: {},
+    seen: () => new Set(["ready"]),
+    memo: new Map(),
+    now: () => 0,
     ...over,
   });
   test("built-in conditions, combined", () => {
@@ -116,16 +124,116 @@ describe("registry", () => {
     expect(r.resolveStep(step, env({ context: { phase: "busy" } })).kind).toBe("wait");
     expect(r.resolveStep(step, env()).id).toBe("s");
   });
-  test("choose and fill: done when the person gave a valid value", () => {
+  test("fill: done once a valid value stays put for `settle` ms", () => {
     const r = new Registry();
     const anchors = fakeAnchors();
     anchors.present.add("f");
     const input = document.createElement("input");
     anchors.els.set("f", input);
-    const e = env({ anchors });
-    expect(r.isDone({ id: "x", kind: "fill", anchor: "f" }, e)).toBe(false);
+    let now = 0;
+    const e = env({ anchors, now: () => now });
+    const step = { id: "x", kind: "fill", anchor: "f" };
+    expect(r.isDone(step, e)).toBe(false);
+    input.value = "h";
+    expect(r.isDone(step, e)).toBe(false);
+    now = 500;
     input.value = "hello";
-    expect(r.isDone({ id: "x", kind: "fill", anchor: "f" }, e)).toBe(true);
+    expect(r.isDone(step, e)).toBe(false);
+    now = 1300;
+    expect(r.isDone(step, e)).toBe(true);
+    expect(r.isDone({ ...step, settle: 0 }, env({ anchors }))).toBe(true);
+    input.required = true;
+    input.value = "";
+    expect(r.isDone({ ...step, settle: 0 }, env({ anchors }))).toBe(false);
+  });
+  test("choose: a select, a checkbox, and a listbox that must change", () => {
+    const r = new Registry();
+    const anchors = fakeAnchors();
+    anchors.present.add("c");
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `<select><option value="">-</option><option value="b">B</option></select>`;
+    anchors.els.set("c", wrap);
+    const step = { id: "x", kind: "choose", anchor: "c" };
+    expect(r.isDone(step, env({ anchors }))).toBe(false);
+    wrap.querySelector("select")!.value = "b";
+    expect(r.isDone(step, env({ anchors }))).toBe(true);
+
+    wrap.innerHTML = `<label><input type="checkbox"> I agree</label>`;
+    expect(r.isDone(step, env({ anchors }))).toBe(false);
+    wrap.querySelector("input")!.checked = true;
+    expect(r.isDone(step, env({ anchors }))).toBe(true);
+
+    wrap.innerHTML = `<ul role="listbox"><li role="option" aria-selected="true" data-value="1.21">1.21</li><li role="option" aria-selected="false" data-value="1.20">1.20</li></ul>`;
+    expect(fieldValue(wrap)).toBe("1.21");
+    const e = env({ anchors, memo: new Map() });
+    const changed = { ...step, changed: true };
+    expect(r.isDone(changed, e)).toBe(false);
+    const [a, b] = wrap.querySelectorAll("li");
+    a!.setAttribute("aria-selected", "false");
+    b!.setAttribute("aria-selected", "true");
+    expect(r.isDone(changed, e)).toBe(true);
+    expect(fieldValue(document.createElement("div"))).toBeNull();
+  });
+  test("choose: a select drawn as a button, and the host's own reader", () => {
+    const r = new Registry();
+    const anchors = fakeAnchors();
+    anchors.present.add("c");
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `<button type="button" role="combobox" data-placeholder=""><span>Pick a region</span></button>`;
+    anchors.els.set("c", wrap);
+    const step = { id: "x", kind: "choose", anchor: "c" };
+    expect(fieldValue(wrap)).toBe("");
+    expect(r.isDone(step, env({ anchors }))).toBe(false);
+    const trigger = wrap.querySelector("button")!;
+    trigger.removeAttribute("data-placeholder");
+    trigger.innerHTML = "<span>North America</span>";
+    expect(fieldValue(wrap)).toBe("North America");
+    expect(r.isDone(step, env({ anchors }))).toBe(true);
+    const own = { ...anchors, readValue: () => "" };
+    expect(r.isDone(step, env({ anchors: own }))).toBe(false);
+  });
+  test("a sensitive field: passwords and one-time codes by default", () => {
+    const pw = document.createElement("input");
+    pw.type = "password";
+    const code = document.createElement("input");
+    code.setAttribute("autocomplete", "one-time-code");
+    const plain = document.createElement("input");
+    expect(defaultSensitive(pw)).toBe(true);
+    expect(defaultSensitive(code)).toBe(true);
+    expect(defaultSensitive(plain)).toBe(false);
+  });
+  test("context with `after`: running again, after it was busy", () => {
+    const r = new Registry();
+    const c = { type: "context", field: "phase", in: ["running"], after: ["busy"] };
+    const seen = (...v: string[]) => () => new Set<unknown>(v);
+    expect(r.check(c, env({ context: { phase: "running" }, seen: seen("running") }))).toBe(false);
+    expect(r.check(c, env({ context: { phase: "busy" }, seen: seen("running", "busy") }))).toBe(false);
+    expect(r.check(c, env({ context: { phase: "running" }, seen: seen("running", "busy") }))).toBe(true);
+    expect(contextIn(env({ context: { phase: "running" } }), "phase", ["running"])).toBe(true);
+  });
+  test("a state step names its form", () => {
+    const r = new Registry();
+    const step = {
+      id: "s", kind: "state", by: "phase",
+      forms: { ready: { kind: "show" }, other: { kind: "wait", until: { type: "never" } } },
+    };
+    expect(r.formOf(step, env())).toBe("ready");
+    expect(r.formOf(step, env({ context: { phase: "x" } }))).toBe("other");
+    expect(r.formOf({ id: "a", kind: "show" }, env())).toBeNull();
+  });
+});
+
+describe("a tour's own words", () => {
+  test("a key resolves in the tour's messages first, by locale, then the host's", () => {
+    const messages = {
+      en: { "steps.open.title": "Open {name}" },
+      fr: { "steps.open.title": "Ouvrez {name}" },
+    };
+    const host = fromMap({ "host.key": "From the host" }, { locale: "fr-CA" });
+    expect(textOf(host, { key: "steps.open.title", values: { name: "A" } }, {}, messages)).toBe("Ouvrez A");
+    expect(textOf(host, { key: "host.key" }, {}, messages)).toBe("From the host");
+    const en = fromMap({}, { locale: "de" });
+    expect(textOf(en, { key: "steps.open.title" }, { name: "B" }, messages)).toBe("Open B");
   });
 });
 

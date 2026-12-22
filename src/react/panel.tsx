@@ -11,6 +11,7 @@ import {
   useWalkthroughState,
 } from "./context.js";
 import { usePhone, useTutorials } from "./hooks.js";
+import { plainText } from "./rich.js";
 
 /**
  * The launcher: a tab that opens the panel. `edge` (default) fixes it to
@@ -77,8 +78,8 @@ export function TutorialsPanel() {
       <C.PanelRow
         key={tour.id}
         tour={tour}
-        title={wt.text(tour.title)}
-        summary={wt.text(tour.summary)}
+        title={wt.text(tour.title, undefined, tour)}
+        summary={plainText(wt.text(tour.summary, undefined, tour))}
         state={rowState(tour, rows)}
         blocked={can.ok ? null : wt.text(can.reason ?? undefined) || null}
         onStart={() => wt.start(tour.id)}
@@ -168,11 +169,11 @@ export function TutorialOffer() {
         className={phone ? "wt-card wt-offer wt-docked" : "wt-card wt-offer"}
         role="dialog"
         aria-modal="false"
-        aria-label={wt.text(tour.title)}
+        aria-label={wt.text(tour.title, undefined, tour)}
       >
         <C.OfferCard
           tour={tour}
-          title={wt.text(tour.title)}
+          title={wt.text(tour.title, undefined, tour)}
           onStart={() => wt.start(tour.id)}
           onLater={() => wt.decline(tour.id)}
           t={t}

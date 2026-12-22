@@ -47,10 +47,11 @@ export type WalkthroughOptions = {
   /** Which switches the panel shows. Default both. */
   switches: ("offers" | "marks")[];
   /**
-   * Rich text for a step's body (links, bold): the host turns the text
-   * into nodes, never HTML strings. Default: the plain words.
+   * Rich text for a step's body: the host turns the text into nodes, never
+   * HTML strings. Default: the words with the small tag set drawn
+   * (`<b>`, `<i>`, `<code>`, `<kbd>`; `renderRich`), anything else as text.
    */
-  richText?: (text: Text, values: Record<string, unknown>) => ReactNode;
+  richText?: (text: Text, values: Record<string, unknown>, tour: Tour) => ReactNode;
 };
 
 const DEFAULTS: WalkthroughOptions = {

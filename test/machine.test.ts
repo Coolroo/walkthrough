@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { AnalyticsEvent, ProgressStore } from "../src/core/index.js";
+import type { AnalyticsEvent, ProgressStore, Tour } from "../src/core/index.js";
 import { make, settle, tour } from "./helpers.js";
 
 describe("the state machine", () => {
@@ -180,5 +180,141 @@ describe("the state machine", () => {
     wt.start("basics");
     expect(wt.current()?.step.id).toBe("press");
     expect(steps).toEqual(["open", "press"]);
+  });
+});
+
+describe("waits, state forms and fields (phase 2)", () => {
+  const states: Tour = {
+    id: "states",
+    version: 1,
+    title: "States",
+    steps: [
+      {
+        id: "load",
+        kind: "state",
+        by: "phase",
+        forms: {
+          running: {
+            kind: "click",
+            anchor: "restart",
+            until: { type: "context", field: "phase", in: ["running"], after: ["busy"] },
+          },
+          stopped: { kind: "show", anchor: "note" },
+          busy: {
+            kind: "wait",
+            until: { type: "context", field: "phase", in: ["running", "stopped"] },
+            timeout: 10,
+            slow: "Still busy",
+          },
+        },
+      },
+      { id: "end", kind: "show" },
+    ],
+  };
+
+  test("a state step follows the phase; each new form starts its time limit again", async () => {
+    const { wt, tick } = make({ tours: [states] });
+    await wt.load();
+    wt.setContext({ phase: "busy" });
+    wt.start("states", { params: {} });
+    expect(wt.current()?.step.kind).toBe("wait");
+    tick(11_000);
+    wt.evaluate();
+    expect(wt.getState().timedOut).toBe(true);
+    expect(wt.getState().form).toBe("busy");
+    // Busy, then running: the restart already happened, so it passes.
+    wt.setContext({ phase: "running" });
+    wt.evaluate();
+    expect(wt.current()?.step.id).toBe("end");
+  });
+
+  test("running from the start waits for the press, or for a restart", async () => {
+    const { wt } = make({ tours: [states] });
+    await wt.load();
+    wt.setContext({ phase: "running" });
+    wt.start("states", { params: {} });
+    expect(wt.current()?.step.kind).toBe("click");
+    expect(wt.getState().form).toBe("running");
+    wt.setContext({ phase: "busy" });
+    expect(wt.current()?.step.kind).toBe("wait");
+    expect(wt.getState().timedOut).toBe(false);
+    wt.setContext({ phase: "running" });
+    wt.evaluate();
+    expect(wt.current()?.step.id).toBe("end");
+  });
+
+  test("a fill step on a password is passed and reported", async () => {
+    const pw = document.createElement("input");
+    pw.type = "password";
+    const t: Tour = {
+      id: "pw",
+      version: 1,
+      title: "PW",
+      steps: [
+        { id: "type", kind: "fill", anchor: "secret" },
+        { id: "end", kind: "show" },
+      ],
+    };
+    const errors: string[] = [];
+    const { wt, anchors } = make({ tours: [t] });
+    anchors.present.add("secret");
+    anchors.els.set("secret", pw);
+    wt.on("error", (e) => errors.push(e.where));
+    await wt.load();
+    wt.start("pw", { params: {} });
+    expect(wt.current()?.step.id).toBe("end");
+    expect(errors).toEqual(["sensitive field"]);
+    // A host's own mark too.
+    const marked = document.createElement("input");
+    marked.setAttribute("data-redact", "");
+    const host = make({ tours: [t], sensitive: (el) => el.matches("[data-redact]") });
+    host.anchors.present.add("secret");
+    host.anchors.els.set("secret", marked);
+    await host.wt.load();
+    host.wt.start("pw", { params: {} });
+    expect(host.wt.current()?.step.id).toBe("end");
+  });
+
+  test("anchor_missing is counted only with an analytics sink", async () => {
+    const plain = make();
+    await plain.wt.load();
+    plain.wt.setContext({ project: "p-1" });
+    plain.wt.start("basics");
+    expect(plain.wt.analytics).toBeNull();
+    plain.wt.anchorMissing();
+    const events: string[] = [];
+    const counted = make({ analytics: { track: (e) => events.push(e.type) } });
+    await counted.wt.load();
+    counted.wt.setContext({ project: "p-1" });
+    counted.wt.start("basics");
+    counted.wt.anchorMissing();
+    expect(events).toContain("anchor_missing");
+  });
+
+  test("stop asks to leave, as Skip does", async () => {
+    const { wt } = make();
+    await wt.load();
+    wt.setContext({ project: "p-1" });
+    wt.start("basics");
+    wt.stop();
+    expect(wt.getState().card).toBe("skip");
+  });
+});
+
+describe("a click that replaces its control", () => {
+  test("is decided at the press, and moves on after the page had it", async () => {
+    const { wt, anchors } = make();
+    await wt.load();
+    wt.setContext({ project: "p-1" });
+    wt.start("basics", { step: 2 });
+    anchors.present.add("project.save");
+    const save = anchors.find("project.save")!;
+    let go: (() => void) | null = null;
+    wt.clickThen(save, (g) => (go = g));
+    // The page answers the press by drawing something else.
+    anchors.present.delete("project.save");
+    expect(wt.current()?.step.id).toBe("press");
+    go!();
+    expect(wt.current()?.step.id).toBe("wait");
   });
 });
