@@ -158,16 +158,23 @@ export const EMPTY_PROGRESS: ProgressSnapshot = {
   switches: { offers: true, marks: true },
 };
 
-/** `snapshot` after `change`, with `now` (unix seconds) on a tour's row. */
+/**
+ * `snapshot` after `change`, with `now` (unix seconds) on a tour's row. A
+ * `remove` goes first, so a change may clear a row and write it again.
+ */
 export function applyChange(
   snapshot: ProgressSnapshot,
   change: ProgressChange,
   now: number,
 ): ProgressSnapshot {
   const t = change.tour;
+  const kept =
+    change.remove === undefined
+      ? snapshot.tours
+      : snapshot.tours.filter((r) => r.id !== change.remove);
   const tours: TourProgress[] = t
-    ? [...snapshot.tours.filter((r) => r.id !== t.id), { ...t, at: now }]
-    : snapshot.tours;
+    ? [...kept.filter((r) => r.id !== t.id), { ...t, at: now }]
+    : kept;
   return {
     tours,
     switches: { ...snapshot.switches, ...change.switches },
@@ -312,6 +319,10 @@ export type AnalyticsEvent = {
     | "skipped"
     | "finished"
     | "declined"
+    /** Marked as completed without a run: never counted as `finished`. */
+    | "marked_done"
+    /** "Mark as not completed": the tour's row was cleared. */
+    | "unmarked"
     | "anchor_missing"
     | "timed_out";
   tour: string;

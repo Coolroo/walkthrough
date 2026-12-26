@@ -52,6 +52,12 @@ export type WalkthroughOptions = {
   /** Which switches the panel shows. Default both. */
   switches: ("offers" | "marks")[];
   /**
+   * "Mark as completed" on each tour that is not done, and "Mark as not
+   * completed" on each done one, in the panel. Default `true`; `false`
+   * hides both (the walkthrough's `markDone` and `unmark` still work).
+   */
+  markDone: boolean;
+  /**
    * Rich text for a step's body: the host turns the text into nodes, never
    * HTML strings. Default: the words with the small tag set drawn
    * (`<b>`, `<i>`, `<code>`, `<kbd>`; `renderRich`), anything else as text.
@@ -66,6 +72,7 @@ const DEFAULTS: WalkthroughOptions = {
   missingAfter: 8000,
   pollEvery: 250,
   switches: ["offers", "marks"],
+  markDone: true,
 };
 
 type Ctx = {

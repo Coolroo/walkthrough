@@ -60,8 +60,9 @@ export function WalkthroughSwitches() {
 
 /**
  * The Tutorials panel: search, "For this page", the groups with each
- * tour's state and its Start, Resume, Start over or Replay, "n of m done",
- * and the switches. A side sheet; a bottom sheet on a phone.
+ * tour's state and its Start, Resume, Start over or Replay, "Mark as
+ * completed" or "Mark as not completed" (option `markDone`), "n of m
+ * done", and the switches. A side sheet; a bottom sheet on a phone.
  */
 export function TutorialsPanel() {
   const { wt, components: C, options, root } = useWalkthroughContext();
@@ -74,13 +75,14 @@ export function TutorialsPanel() {
 
   const row = (tour: Tour) => {
     const can = wt.canStart(tour);
+    const at = rowState(tour, rows);
     return (
       <C.PanelRow
         key={tour.id}
         tour={tour}
         title={wt.text(tour.title, undefined, tour)}
         summary={plainText(wt.text(tour.summary, undefined, tour))}
-        state={rowState(tour, rows)}
+        state={at}
         blocked={can.ok ? null : wt.text(can.reason ?? undefined) || null}
         onStart={() => wt.start(tour.id)}
         onResume={() => wt.resume(tour.id)}
@@ -93,6 +95,8 @@ export function TutorialsPanel() {
               }
             : null
         }
+        onMarkDone={options.markDone && at.at !== "done" ? () => wt.markDone(tour.id) : null}
+        onUnmark={options.markDone && at.at === "done" ? () => wt.unmark(tour.id) : null}
         t={t}
       />
     );

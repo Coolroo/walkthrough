@@ -247,6 +247,8 @@ export function Launcher({ open, dot, onClick, t, className }: LauncherProps) {
 
 export function PanelRow(p: PanelRowProps) {
   const { t, state } = p;
+  const mark = state.at === "done" ? p.onUnmark : p.onMarkDone;
+  const marked = state.at === "done" && state.marked === true;
   const meta =
     state.at === "started"
       ? t("wt.rowStarted", { n: state.step + 1, total: p.tour.steps.length })
@@ -270,28 +272,35 @@ export function PanelRow(p: PanelRowProps) {
           </button>
         ) : null}
       </div>
-      {p.blocked ? null : (
-        <div className="wt-row-actions">
-          {state.at === "started" ? (
-            <>
-              <button type="button" className="wt-button wt-primary" onClick={p.onResume}>
-                {t("wt.resume")}
-              </button>
-              <button type="button" className="wt-link" onClick={p.onRestart}>
-                {t("wt.startOver")}
-              </button>
-            </>
-          ) : state.at === "done" ? (
-            <button type="button" className="wt-button" onClick={p.onRestart}>
-              {t("wt.replay")}
+      <div className="wt-row-actions">
+        {p.blocked ? null : state.at === "started" ? (
+          <>
+            <button type="button" className="wt-button wt-primary" onClick={p.onResume}>
+              {t("wt.resume")}
             </button>
-          ) : (
-            <button type="button" className="wt-button" onClick={p.onStart}>
-              {t("wt.start")}
+            <button type="button" className="wt-link" onClick={p.onRestart}>
+              {t("wt.startOver")}
             </button>
-          )}
-        </div>
-      )}
+          </>
+        ) : state.at === "done" ? (
+          <button type="button" className="wt-button" onClick={p.onRestart}>
+            {t("wt.replay")}
+          </button>
+        ) : (
+          <button type="button" className="wt-button" onClick={p.onStart}>
+            {t("wt.start")}
+          </button>
+        )}
+        {mark ? (
+          // One button for both, so focus stays on it after the press.
+          <button key="mark" type="button" className="wt-link wt-row-mark-action" onClick={mark}>
+            {t(state.at === "done" ? "wt.unmark" : "wt.markDone")}
+          </button>
+        ) : null}
+      </div>
+      <span className="wt-live" role="status">
+        {marked ? t("wt.rowMarked") : ""}
+      </span>
     </li>
   );
 }

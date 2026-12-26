@@ -43,7 +43,8 @@ export type RowState =
   | { at: "new" }
   /** Left part way: Resume (at `step`, an index) and Start over. */
   | { at: "started"; step: number }
-  | { at: "done" }
+  /** Finished; `marked`: marked as completed without a run. */
+  | { at: "done"; marked?: boolean }
   | { at: "skipped" };
 
 /** The saved row of `tour`, of any version, or `null`. */
@@ -66,7 +67,7 @@ export function rowState(
   if (!row || row.version !== tour.version) return { at: "new" };
   switch (row.status) {
     case "done":
-      return { at: "done" };
+      return row.marked ? { at: "done", marked: true } : { at: "done" };
     case "skipped":
       return { at: "skipped" };
     case "started": {
@@ -78,7 +79,7 @@ export function rowState(
   }
 }
 
-/** "n of m done": tours finished at their current version. */
+/** "n of m done": tours finished (run or marked) at their current version. */
 export function doneCount(
   tours: readonly Tour[],
   rows: readonly TourProgress[],
@@ -107,8 +108,8 @@ export function anyNew(
 /**
  * The tour to offer on the page at `path`, or `null`. A tour never starts
  * by itself: it is offered, with the offers switch on, nothing running,
- * and no row for it at all. Once started, finished, skipped or declined
- * ("Not now"), it is never offered again.
+ * and no row for it at all. Once started, finished, marked as completed,
+ * skipped or declined ("Not now"), it is never offered again.
  */
 export function offerFor(input: {
   tours: readonly Tour[];

@@ -1,7 +1,7 @@
 /**
  * The walkthrough: one controller per app, framework-free. It holds the
  * tour on screen, moves it on (start, next, back, skip, resume, restart,
- * finish, timeouts), keeps progress through the host's store, and tells
+ * finish, timeouts, mark as completed), keeps progress through the host's store, and tells
  * listeners through typed events and hooks.
  */
 import {
@@ -54,6 +54,10 @@ export type Hooks = {
   afterStep?(e: { tour: Tour; step: Step; index: number }): void;
   onSkip?(e: { tour: Tour; step: Step; index: number }): void;
   onFinish?(e: { tour: Tour }): void;
+  /** Marked as completed without a run (`ended`: a run of it was on screen). */
+  onMarkDone?(e: { tour: Tour; ended: boolean }): void;
+  /** "Mark as not completed": its progress was cleared. */
+  onUnmark?(e: { tour: Tour }): void;
   onError?(e: { error: unknown; where: string }): void;
 };
 
@@ -655,6 +659,53 @@ export class Walkthrough {
     this.bus.emit("decline", { tour });
   }
 
+  /**
+   * "Mark as completed": `id` counts as done without a run, at the tour's
+   * version now (a new version clears it, as it does any progress). A run
+   * of it on screen ends first, without the done card. Counted as
+   * `marked_done`, never `finished`. `false` when the tour is unknown or
+   * already done at this version.
+   */
+  markDone(id: string): boolean {
+    const tour = this.tour(id);
+    if (!tour) return false;
+    const row = this.state.progress?.tours.find((r) => r.id === id);
+    if (row && row.version === tour.version && row.status === "done") return false;
+    const ended = this.state.run?.tour === id;
+    if (ended) this.end();
+    this.save({
+      tour: {
+        id,
+        version: tour.version,
+        status: "done",
+        step: null,
+        helpful: null,
+        marked: true,
+      },
+    });
+    this.track("marked_done", tour, null, null);
+    this.config.hooks?.onMarkDone?.({ tour, ended });
+    this.bus.emit("markDone", { tour, ended });
+    return true;
+  }
+
+  /**
+   * "Mark as not completed": the progress of a done tour (marked or run)
+   * is cleared, so it reads as new again. Counted as `unmarked`. `false`
+   * when the tour is unknown or not done.
+   */
+  unmark(id: string): boolean {
+    const tour = this.tour(id);
+    if (!tour) return false;
+    const row = this.state.progress?.tours.find((r) => r.id === id);
+    if (!row || row.status !== "done") return false;
+    this.save({ remove: id });
+    this.track("unmarked", tour, null, null);
+    this.config.hooks?.onUnmark?.({ tour });
+    this.bus.emit("unmark", { tour });
+    return true;
+  }
+
   /** The answer to "Was this helpful?" for `id` (default the one on screen). */
   rate(helpful: boolean, id = this.state.run?.tour): void {
     const tour = id ? this.tour(id) : undefined;
@@ -667,6 +718,7 @@ export class Walkthrough {
         status: row?.status ?? "done",
         step: row?.step ?? null,
         helpful,
+        ...(row?.marked ? { marked: true } : {}),
       },
     });
     if (this.state.run?.tour === tour.id) this.set({ helpful });

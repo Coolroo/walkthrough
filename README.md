@@ -202,18 +202,29 @@ walkthrough.setContext({ job: "done" }); // the open step is checked again
 
 `createWalkthrough(config)` makes the controller. Its methods: `load`,
 `start(id, { step?, params? })`, `resume`, `restart`, `next`, `back`,
-`askSkip`, `skip`, `skipStep`, `stop`, `finish`, `close`, `decline`, `rate`,
+`askSkip`, `skip`, `skipStep`, `stop`, `finish`, `close`, `decline`,
+`markDone`, `unmark`, `rate`,
 `report`, `setSwitch`, `setPanel`, `setContext`, `signal`, `setMessages`,
 `evaluate`, `click`, `clickThen`, `current`, `canStart`, `getState`, `subscribe`, and
 `on(event, listener)` for the typed events `start`, `step`, `skip`,
-`finish`, `close`, `decline`, `rate`, `timeout`, `progress`, `error`,
+`finish`, `close`, `decline`, `markDone`, `unmark`, `rate`, `timeout`,
+`progress`, `error`,
 `tours` (the tours changed) and `invalid` (a source's tour was dropped).
+
+**Mark as completed.** `markDone(id)` makes a tour done without a run:
+its row is saved as `status: "done"` with `marked: true`, at the tour's
+version now, so a new version clears it as it does any progress. A run of
+it on screen ends first, without the done card. A marked tour counts as
+done everywhere ("n of m done", no first-visit offer, no "new" dot), and
+is counted as `marked_done`, never `finished`. `unmark(id)` clears the
+row of a done tour, run or marked (`unmarked`): it is new again. Both
+answer `false` when there is nothing to do.
 For tour sources: `loadTours`, `setSource`, `setTours`, `allTours`,
 `sourceContext`, and `getState().tours` (`none`, `loading`, `ready`,
 `failed`).
 
 Hooks run around each move: `beforeStep` (answer `false` to pass a step),
-`afterStep`, `onSkip`, `onFinish`, `onError`.
+`afterStep`, `onSkip`, `onFinish`, `onMarkDone`, `onUnmark`, `onError`.
 
 Progress writes go to your store in order. One that fails is tried again
 with exponential backoff (up to a minute apart) and is never dropped while
@@ -411,11 +422,11 @@ or filter after (`filterSource`).
 |---|---|---|
 | `AnchorResolver` | `dataAttributeAnchors()`: `[data-tour="id"]`, `[data-tour-key]` | Another way to find a control. `holder` and `reveal` handle a control inside a closed menu (below). |
 | `Router` | `historyRouter()` | `useNextRouter()` from `/next`, or your router: `path`, `navigate`, `subscribe`, `matches?`. |
-| `ProgressStore` | `memoryProgress()`; also `localStorageProgress(key)` | `load()` and `save(change)` to your API, so progress follows the person. |
+| `ProgressStore` | `memoryProgress()`; also `localStorageProgress(key)` | `load()` and `save(change)` to your API, so progress follows the person. A change may carry `remove` (a tour's id, "Mark as not completed"): remove that row, or write changes with `applyChange`. |
 | `ActiveStepStore` | `sessionActiveStep(key)` | Where the open step is kept across a reload. |
 | `Messages` | `defaultMessages()` (English) | `fromMap`, `fromI18next`, `fromNextIntl`, or your own `t(key, values)`. |
 | `Audience` | `everyone` | `canSee(tour)` and `blocked(tour)` from your roles. |
-| `Analytics` | none: nothing is counted | `track(event)`: codes only (`started`, `step_shown`, `skipped`, `finished`, `anchor_missing`, `timed_out`, …). |
+| `Analytics` | none: nothing is counted | `track(event)`: codes only (`started`, `step_shown`, `skipped`, `finished`, `marked_done`, `unmarked`, `anchor_missing`, `timed_out`, …). |
 | `Feedback` | none | `rate({ tour, helpful })`, and `report({ tour, step, helpful })` to open your feedback form. Its links show only when given. |
 | `Overlay` | `defaultOverlay`: `document.body`, `[role="dialog"]` | `container`, `dialogOf(el)`, `openDialog()`, `isSheet(dialog)`, `zIndex`, and `hidden()`/`subscribe()` to hide the layer while another one is open. |
 
@@ -502,22 +513,29 @@ not give falls back to English. A tour's text is a key
 (`placement="edge" | "inline"`), `TutorialsPanel`, `TutorialOffer` and
 `WalkthroughSwitches` where you want them.
 
+The panel lists each tour with its state and Start, Resume and Start
+over, or Replay. Each tour that is not done has "Mark as completed"; a
+done one, run or marked, has "Mark as not completed". One press, no
+confirm; the option `markDone: false` hides both.
+
 | The tutorials panel | A first-visit offer | The done card |
 |---|---|---|
-| ![The tutorials panel: search, "For this page" with a tutorial at step 4 of 7 and Resume, another group with Start, and the switches](docs/images/panel.webp) | ![A small card offering a tutorial on a first visit, with Not now and Start tutorial](docs/images/offer.webp) | ![The done card: "You finished", what the person did, "Was this helpful?" with Yes and No](docs/images/done-card.webp) |
+| ![The tutorials panel: search, "For this page" with a tutorial at step 4 of 7, Resume and Mark as completed, another group with a tutorial marked as completed, Replay and Mark as not completed, and the switches](docs/images/panel.webp) | ![A small card offering a tutorial on a first visit, with Not now and Start tutorial](docs/images/offer.webp) | ![The done card: "You finished", what the person did, "Was this helpful?" with Yes and No](docs/images/done-card.webp) |
 
 **Replace any piece** through `components`: `StepCard`, `Spotlight`,
 `Arrow`, `Progress`, `SkipConfirm`, `DoneCard`, `Launcher`, `Panel`,
 `PanelRow`, `OfferCard`, `Switches`. Each gets typed props
 (`StepCardProps`, …) with the words already made and the moves as
 callbacks. For a UI of your own, use the hooks: `useWalkthrough`,
-`useWalkthroughState`, `useStep`, `useTour`, `useTutorials`, `useAnchor`.
+`useWalkthroughState`, `useStep`, `useTour` (its state, `start`, `resume`,
+`restart`, `markDone`, `unmark`, and `canMark` from the option),
+`useTutorials`, `useAnchor`.
 
 **Options:** `cardStyle` (`beside`, `docked`), `dock`
 (`bottom-right`, `bottom-left`, `bottom`, `top`), `phoneBreakpoint` (768),
 `missingAfter` (ms, 8000), `pollEvery` (ms, 250), `stepValues` (values every
 step's words receive), `groupText`, `groupOrder`, `helpHref`, `switches`,
-`richText`.
+`markDone` (`true`: "Mark as completed" in the panel), `richText`.
 
 ### Theme tokens
 

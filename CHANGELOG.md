@@ -2,6 +2,33 @@
 
 All notable changes, by version. The project follows semantic versioning.
 
+## 0.4.0
+
+- "Mark as completed" in the tutorials panel: a person sets a tutorial
+  aside as done without running it, with one press and no confirm. A
+  done tutorial (run or marked) keeps Replay and gets "Mark as not
+  completed", which clears its progress. One button does both, so focus
+  stays on it; a live region says "Marked as completed".
+- `markDone(id)` saves the tour's row as `status: "done"` with
+  `marked: true`, at the tour's version now (a new version clears it, as
+  it does any progress). A run of it on screen ends first, without the
+  done card. A marked tour counts as done everywhere: "n of m done", no
+  first-visit offer, no "new" dot. `unmark(id)` clears a done tour's row.
+- `TourProgress.marked` (optional: a row an older version wrote reads as
+  before) and `RowState`'s `{ at: "done", marked }`. `ProgressChange`
+  takes `remove` (a tour's id), which `applyChange` handles: a store that
+  writes changes itself must remove that row.
+- Counts: `marked_done` and `unmarked`, never `finished`. Events
+  `markDone` (`{ tour, ended }`) and `unmark`; hooks `onMarkDone` and
+  `onUnmark`.
+- `PanelRowProps` gets `onMarkDone` and `onUnmark` (`null` when not
+  offered); `useTour` gets `markDone`, `unmark` and `canMark`. The option
+  `markDone` (default `true`) hides both actions when `false`.
+- New message keys, with English: `wt.markDone` ("Mark as completed"),
+  `wt.unmark` ("Mark as not completed") and `wt.rowMarked` ("Marked as
+  completed", for screen readers).
+- `examples/basic`: `#panel&marked` shows a marked tutorial.
+
 ## 0.3.1
 
 - The card and the spotlight keep to their control when the page

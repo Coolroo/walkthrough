@@ -115,6 +115,13 @@ export type PanelRowProps = {
   onResume: () => void;
   onRestart: () => void;
   onFeedback: (() => void) | null;
+  /**
+   * "Mark as completed", for a tour that is not done; `null` (or absent)
+   * when the option `markDone` is off or the tour is done.
+   */
+  onMarkDone?: (() => void) | null;
+  /** "Mark as not completed", for a done tour (run or marked); `null` otherwise. */
+  onUnmark?: (() => void) | null;
   t: T;
 };
 

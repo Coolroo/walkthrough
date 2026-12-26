@@ -136,6 +136,12 @@ export type TourProgress = {
   step: string | null;
   /** The answer to "Was this helpful?". */
   helpful: boolean | null;
+  /**
+   * The person marked it as completed without running it ("Mark as
+   * completed"); `status` is then `done`. Absent on a row an older version
+   * wrote, and on a tour the person ran.
+   */
+  marked?: boolean;
   /** Unix seconds of the last write. */
   at: number;
 };
@@ -154,10 +160,15 @@ export type ProgressSnapshot = {
   switches: Switches;
 };
 
-/** One write to the progress store: a tour's row, a switch, or both. */
+/**
+ * One write to the progress store: a tour's row, a switch, or both; or
+ * `remove`, a tour's id whose row goes ("Mark as not completed"). A store
+ * that writes changes itself, not through `applyChange`, removes that row.
+ */
 export type ProgressChange = {
   tour?: Omit<TourProgress, "at">;
   switches?: Partial<Switches>;
+  remove?: string;
 };
 
 /** The tour on screen, as the active-step store keeps it for a reload. */

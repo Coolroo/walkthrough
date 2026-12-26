@@ -6,7 +6,8 @@
  *
  * The page's hash picks what it shows, for the README's pictures:
  * `#step=2` opens the first tour at its third step, `#panel` the tutorials
- * panel, `#offer` the first-visit offer, `#done` the done card, `#share`
+ * panel (`#panel&marked`: with "Keep notebooks tidy" marked as completed),
+ * `#offer` the first-visit offer, `#done` the done card, `#share`
  * the share dialog; `#dark`, `#brand` (the theme below), `#rtl` and
  * `#custom` (a replaced step card) change how it looks.
  */
@@ -298,6 +299,7 @@ void wt.load().then(() => {
   if (scene.has("panel")) {
     wt.start("first-note", { ...at, step: 3 });
     wt.close();
+    if (scene.has("marked")) wt.markDone("tidy-up");
     wt.setPanel(true);
   } else if (scene.has("done")) {
     wt.start("first-note", { ...at, step: 6 });

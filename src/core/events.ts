@@ -9,6 +9,10 @@ export type WalkthroughEvents = {
   finish: { tour: Tour };
   close: { tour: Tour | null };
   decline: { tour: Tour };
+  /** Marked as completed without a run (`ended`: a run of it was on screen). */
+  markDone: { tour: Tour; ended: boolean };
+  /** "Mark as not completed": its progress was cleared. */
+  unmark: { tour: Tour };
   rate: { tour: Tour; helpful: boolean };
   timeout: { tour: Tour; index: number; stepId: string };
   progress: { progress: ProgressSnapshot };

@@ -46,15 +46,22 @@ export function useStep(): (Current & {
   };
 }
 
-/** One tour and where the person is in it, with its moves. */
+/**
+ * One tour and where the person is in it, with its moves. `canMark` is the
+ * option `markDone`: whether a UI offers "Mark as completed" (on a tour
+ * that is not done) and "Mark as not completed" (on a done one).
+ */
 export function useTour(id: string): {
   tour: Tour | undefined;
   state: RowState;
   start: () => boolean;
   resume: () => boolean;
   restart: () => boolean;
+  canMark: boolean;
+  markDone: () => boolean;
+  unmark: () => boolean;
 } {
-  const wt = useWalkthrough();
+  const { wt, options } = useWalkthroughContext();
   const s = useWalkthroughState();
   const tour = wt.tour(id);
   const rows = s.progress?.tours ?? [];
@@ -64,6 +71,9 @@ export function useTour(id: string): {
     start: () => wt.start(id),
     resume: () => wt.resume(id),
     restart: () => wt.restart(id),
+    canMark: options.markDone,
+    markDone: () => wt.markDone(id),
+    unmark: () => wt.unmark(id),
   };
 }
 
